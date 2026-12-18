@@ -1,0 +1,772 @@
+import Foundation
+
+// MARK: - Appearance & Layout
+
+public enum IslandSkin: String, Codable, CaseIterable, Identifiable, Sendable {
+    case classicBlack
+    case cream
+    case frostedLight
+    case frostedDark
+    case floatingCloud
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .classicBlack: return "经典黑"
+        case .cream: return "奶油"
+        case .frostedLight: return "毛玻璃·浅"
+        case .frostedDark: return "毛玻璃·深"
+        case .floatingCloud: return "悬浮云"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .classicBlack: return "熟悉的纯黑小岛，自然融进刘海"
+        case .cream: return "温暖柔和的奶油浅色"
+        case .frostedLight: return "透出桌面的明亮毛玻璃"
+        case .frostedDark: return "融入桌面的深色磨砂质感"
+        case .floatingCloud: return "随专辑封面与光标律动的柔光"
+        }
+    }
+
+    public var isLight: Bool {
+        self == .cream || self == .frostedLight
+    }
+}
+
+public enum IslandForm: String, Codable, CaseIterable, Identifiable, Sendable {
+    case notch
+    case capsule
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .notch: return "刘海"
+        case .capsule: return "胶囊"
+        }
+    }
+}
+
+// MARK: - Pages
+
+public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
+    case music
+    case focus
+    case health
+    case shelf
+    case todo
+    case calendar
+    case weather
+    case performance
+    case wireless
+
+    public var id: String { rawValue }
+
+    public var titlePrefix: String {
+        switch self {
+        case .music: return "正在"
+        case .focus: return "番茄"
+        case .health: return "饮水"
+        case .shelf: return "置物"
+        case .todo: return "待办"
+        case .calendar: return "今日"
+        case .weather: return "当地"
+        case .performance: return "系统"
+        case .wireless: return "无线"
+        }
+    }
+
+    public var titleAccent: String {
+        switch self {
+        case .music: return "播放"
+        case .focus: return "专注"
+        case .health: return "提醒"
+        case .shelf: return "空间"
+        case .todo: return "清单"
+        case .calendar: return "日程"
+        case .weather: return "天气"
+        case .performance: return "性能"
+        case .wireless: return "设备"
+        }
+    }
+
+    public var shortName: String {
+        switch self {
+        case .music: return "音乐"
+        case .focus: return "专注"
+        case .health: return "健康"
+        case .shelf: return "置物架"
+        case .todo: return "待办"
+        case .calendar: return "日程"
+        case .weather: return "天气"
+        case .performance: return "性能"
+        case .wireless: return "蓝牙"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .music: return "music.note"
+        case .focus: return "timer"
+        case .health: return "drop.fill"
+        case .shelf: return "tray.and.arrow.down.fill"
+        case .todo: return "checklist"
+        case .calendar: return "calendar"
+        case .weather: return "cloud.sun.fill"
+        case .performance: return "gauge.with.dots.needle.67percent"
+        case .wireless: return "airpodspro"
+        }
+    }
+
+    /// Expanded content dimensions (logical points) closely matching Daozai's signature proportions.
+    public var expandedSize: CGSize {
+        switch self {
+        case .weather:
+            return CGSize(width: 456, height: 248)
+        case .calendar:
+            return CGSize(width: 464, height: 236)
+        case .performance:
+            return CGSize(width: 468, height: 264)
+        case .music:
+            return CGSize(width: 452, height: 176)
+        case .shelf:
+            return CGSize(width: 448, height: 176)
+        case .todo:
+            return CGSize(width: 448, height: 176)
+        case .focus, .health, .wireless:
+            return CGSize(width: 442, height: 168)
+        }
+    }
+}
+
+// MARK: - Settings
+
+public struct AppSettings: Codable, Equatable, Sendable {
+    public var skin: IslandSkin = .classicBlack
+    public var form: IslandForm = .notch
+    public var displayName: String = "" // empty = primary screen (or Built-in)
+    public var scale: Double = 1.0
+    public var horizontalOffset: Double = 0.0
+    public var minimalMode: Bool = false
+    public var use24HourClock: Bool = true
+    public var showPet: Bool = true
+    public var showIslandLyrics: Bool = true
+    public var showResidentWeather: Bool = true
+    public var showResidentPerformance: Bool = false
+    public var showResidentLunar: Bool = false
+    public var excludeFromCapture: Bool = false
+    public var clipboardEnabled: Bool = true
+    public var hoverToExpand: Bool = true
+
+    public var enabledPages: [IslandPage] = IslandPage.allCases
+
+    // Focus
+    public var focusMinutes: Int = 25
+    public var breakMinutes: Int = 5
+
+    // Health (Water & Stand)
+    public var waterGoalML: Int = 2000
+    public var waterCupML: Int = 250
+    public var waterReminderMinutes: Int = 60
+    public var waterReminderEnabled: Bool = true
+    public var standReminderMinutes: Int = 45
+    public var standReminderEnabled: Bool = false
+
+    // Weather
+    public var weatherCity: String = ""
+
+    // Lyrics
+    public var lyricsOffsetSeconds: Double = 0.0
+
+    public init() {}
+}
+
+// MARK: - Todo
+
+public enum TodoRepeat: String, Codable, CaseIterable, Identifiable, Sendable {
+    case none
+    case daily
+    case weekdays
+    case weekly
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .none: return "单次"
+        case .daily: return "每天"
+        case .weekdays: return "工作日"
+        case .weekly: return "每周"
+        }
+    }
+}
+
+public struct TodoItem: Codable, Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var completed: Bool
+    public var repeatRule: TodoRepeat
+    /// 1 = Sunday ... 7 = Saturday (Foundation weekday convention)
+    public var repeatWeekdays: [Int]
+    public var lastCompletedDayKey: String?
+    public var createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        title: String,
+        completed: Bool = false,
+        repeatRule: TodoRepeat = .none,
+        repeatWeekdays: [Int] = [],
+        lastCompletedDayKey: String? = nil,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.title = title
+        self.completed = completed
+        self.repeatRule = repeatRule
+        self.repeatWeekdays = repeatWeekdays
+        self.lastCompletedDayKey = lastCompletedDayKey
+        self.createdAt = createdAt
+    }
+
+    public var repeatBadge: String? {
+        switch repeatRule {
+        case .none: return nil
+        case .daily: return "每天"
+        case .weekdays: return "工作日"
+        case .weekly:
+            if repeatWeekdays.isEmpty { return "每周" }
+            let names = [1: "日", 2: "一", 3: "二", 4: "三", 5: "四", 6: "五", 7: "六"]
+            let joined = repeatWeekdays.sorted().compactMap { names[$0] }.joined()
+            return "周" + joined
+        }
+    }
+
+    /// Resets repeating todos when a new scheduled day arrives.
+    public mutating func resetIfNeeded(for date: Date, calendar: Calendar = .current) {
+        guard completed, repeatRule != .none else { return }
+        let todayKey = Self.dayKey(for: date, calendar: calendar)
+        guard lastCompletedDayKey != todayKey else { return }
+        let weekday = calendar.component(.weekday, from: date)
+        let shouldAppearToday: Bool
+        switch repeatRule {
+        case .none:
+            shouldAppearToday = false
+        case .daily:
+            shouldAppearToday = true
+        case .weekdays:
+            shouldAppearToday = (2...6).contains(weekday)
+        case .weekly:
+            shouldAppearToday = repeatWeekdays.isEmpty || repeatWeekdays.contains(weekday)
+        }
+        if shouldAppearToday {
+            completed = false
+        }
+    }
+
+    public static func dayKey(for date: Date, calendar: Calendar = .current) -> String {
+        let comps = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
+    }
+}
+
+// MARK: - Shelf & Clipboard
+
+public struct ShelfItem: Codable, Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var path: String
+    public var addedAt: Date
+
+    public init(id: UUID = UUID(), path: String, addedAt: Date = Date()) {
+        self.id = id
+        self.path = path
+        self.addedAt = addedAt
+    }
+
+    public var url: URL { URL(fileURLWithPath: path) }
+    public var fileName: String { url.lastPathComponent }
+    public var exists: Bool { FileManager.default.fileExists(atPath: path) }
+}
+
+public struct ClipboardEntry: Codable, Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var text: String
+    public var copiedAt: Date
+    public var pinned: Bool
+    public var detectedCode: String?
+
+    public init(
+        id: UUID = UUID(),
+        text: String,
+        copiedAt: Date = Date(),
+        pinned: Bool = false,
+        detectedCode: String? = nil
+    ) {
+        self.id = id
+        self.text = text
+        self.copiedAt = copiedAt
+        self.pinned = pinned
+        self.detectedCode = detectedCode ?? OTPDetector.extractCode(from: text)
+    }
+}
+
+public enum OTPDetector {
+    private static let keywords = [
+        "验证码", "校验码", "动态码", "登录码", "安全码", "确认码",
+        "verification", "verify", "passcode", "otp", "code", "pin", "2fa"
+    ]
+
+    /// Extracts a 4-8 digit verification code when text is purely a short code or contains OTP keywords.
+    public static func extractCode(from text: String) -> String? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, trimmed.count <= 240 else { return nil }
+
+        // Pure 4..8 digit string
+        if trimmed.count >= 4, trimmed.count <= 8, trimmed.allSatisfy(\.isNumber) {
+            return trimmed
+        }
+
+        let lower = trimmed.lowercased()
+        guard keywords.contains(where: { lower.contains($0) }) else { return nil }
+
+        let pattern = #"(?<![0-9A-Za-z])([0-9]{4,8})(?![0-9A-Za-z])"#
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+        let matches = regex.matches(in: trimmed, range: range)
+        for match in matches {
+            if let r = Range(match.range(at: 1), in: trimmed) {
+                let candidate = String(trimmed[r])
+                // Avoid matching common years like 2025/2026
+                if candidate.count == 4, let year = Int(candidate), (1990...2099).contains(year) {
+                    continue
+                }
+                return candidate
+            }
+        }
+        return nil
+    }
+}
+
+// MARK: - Health / Water
+
+public struct WaterState: Codable, Equatable, Sendable {
+    public var dayKey: String
+    public var consumedML: Int
+    public var historyML: [Int]
+    public var lastDrinkAt: Date?
+
+    public init(dayKey: String = TodoItem.dayKey(for: Date()), consumedML: Int = 0, historyML: [Int] = [], lastDrinkAt: Date? = nil) {
+        self.dayKey = dayKey
+        self.consumedML = consumedML
+        self.historyML = historyML
+        self.lastDrinkAt = lastDrinkAt
+    }
+
+    public mutating func resetIfNewDay(now: Date = Date()) {
+        let today = TodoItem.dayKey(for: now)
+        if dayKey != today {
+            dayKey = today
+            consumedML = 0
+            historyML = []
+            lastDrinkAt = nil
+        }
+    }
+
+    public mutating func drink(ml: Int, now: Date = Date()) {
+        resetIfNewDay(now: now)
+        consumedML += ml
+        historyML.append(ml)
+        lastDrinkAt = now
+    }
+
+    public mutating func undoLast() {
+        guard let last = historyML.popLast() else { return }
+        consumedML = max(0, consumedML - last)
+    }
+}
+
+// MARK: - Calendar
+
+public struct CalendarEventItem: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var title: String
+    public var startDate: Date
+    public var endDate: Date
+    public var isAllDay: Bool
+    public var calendarName: String
+    public var colorHex: String
+    public var isLocal: Bool
+
+    public init(
+        id: String = UUID().uuidString,
+        title: String,
+        startDate: Date,
+        endDate: Date,
+        isAllDay: Bool = false,
+        calendarName: String = "岛仔日程",
+        colorHex: String = "#3EACF8",
+        isLocal: Bool = false
+    ) {
+        self.id = id
+        self.title = title
+        self.startDate = startDate
+        self.endDate = endDate
+        self.isAllDay = isAllDay
+        self.calendarName = calendarName
+        self.colorHex = colorHex
+        self.isLocal = isLocal
+    }
+}
+
+public struct LocalCalendarEvent: Codable, Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var title: String
+    public var startDate: Date
+    public var endDate: Date
+    public var isAllDay: Bool
+
+    public init(id: UUID = UUID(), title: String, startDate: Date, endDate: Date, isAllDay: Bool = false) {
+        self.id = id
+        self.title = title
+        self.startDate = startDate
+        self.endDate = endDate
+        self.isAllDay = isAllDay
+    }
+
+    public func toEventItem() -> CalendarEventItem {
+        CalendarEventItem(
+            id: "local-\(id.uuidString)",
+            title: title,
+            startDate: startDate,
+            endDate: endDate,
+            isAllDay: isAllDay,
+            calendarName: "本机日程",
+            colorHex: "#30D158",
+            isLocal: true
+        )
+    }
+}
+
+// MARK: - Weather
+
+public enum WeatherConditionKind: String, Codable, Sendable {
+    case clearDay, clearNight, partlyDay, partlyNight, cloudy, fog, drizzle, rain, shower, snow, thunder
+
+    public var sfSymbol: String {
+        switch self {
+        case .clearDay: return "sun.max.fill"
+        case .clearNight: return "moon.stars.fill"
+        case .partlyDay: return "cloud.sun.fill"
+        case .partlyNight: return "cloud.moon.fill"
+        case .cloudy: return "cloud.fill"
+        case .fog: return "cloud.fog.fill"
+        case .drizzle: return "cloud.drizzle.fill"
+        case .rain: return "cloud.rain.fill"
+        case .shower: return "cloud.heavyrain.fill"
+        case .snow: return "cloud.snow.fill"
+        case .thunder: return "cloud.bolt.rain.fill"
+        }
+    }
+
+    public static func from(wmoCode: Int, isDay: Bool) -> WeatherConditionKind {
+        switch wmoCode {
+        case 0: return isDay ? .clearDay : .clearNight
+        case 1, 2: return isDay ? .partlyDay : .partlyNight
+        case 3: return .cloudy
+        case 45, 48: return .fog
+        case 51, 53, 55, 56, 57: return .drizzle
+        case 61, 63, 65, 66, 67: return .rain
+        case 71, 73, 75, 77, 85, 86: return .snow
+        case 80, 81, 82: return .shower
+        case 95, 96, 97, 99: return .thunder
+        default: return .cloudy
+        }
+    }
+
+    public static func describe(wmoCode: Int) -> String {
+        switch wmoCode {
+        case 0: return "晴"
+        case 1: return "晴间多云"
+        case 2: return "多云"
+        case 3: return "阴"
+        case 45, 48: return "雾"
+        case 51, 53: return "毛毛雨"
+        case 55: return "强毛毛雨"
+        case 56, 57, 66, 67: return "冻雨"
+        case 61: return "小雨"
+        case 63: return "中雨"
+        case 65: return "大雨"
+        case 71: return "小雪"
+        case 73: return "中雪"
+        case 75: return "大雪"
+        case 77: return "米雪"
+        case 80: return "阵雨"
+        case 81: return "强阵雨"
+        case 82: return "暴雨"
+        case 85: return "阵雪"
+        case 86: return "强阵雪"
+        case 95: return "雷阵雨"
+        case 96, 97, 99: return "雷暴"
+        default: return "多云"
+        }
+    }
+}
+
+public struct WeatherDayForecast: Codable, Identifiable, Equatable, Sendable {
+    public var id: String { dateText }
+    public var label: String
+    public var dateText: String
+    public var high: Double
+    public var low: Double
+    public var wmoCode: Int
+    public var rainProbability: Int
+
+    public init(label: String, dateText: String, high: Double, low: Double, wmoCode: Int, rainProbability: Int) {
+        self.label = label
+        self.dateText = dateText
+        self.high = high
+        self.low = low
+        self.wmoCode = wmoCode
+        self.rainProbability = rainProbability
+    }
+}
+
+public struct WeatherSnapshot: Codable, Equatable, Sendable {
+    public var cityName: String
+    public var temperature: Double
+    public var apparentTemperature: Double
+    public var humidity: Int
+    public var windSpeedKmh: Double
+    public var wmoCode: Int
+    public var isDay: Bool
+    public var sunriseText: String
+    public var sunsetText: String
+    public var daily: [WeatherDayForecast]
+    public var updatedAt: Date
+    public var isStale: Bool
+
+    public init(
+        cityName: String,
+        temperature: Double,
+        apparentTemperature: Double,
+        humidity: Int,
+        windSpeedKmh: Double,
+        wmoCode: Int,
+        isDay: Bool,
+        sunriseText: String,
+        sunsetText: String,
+        daily: [WeatherDayForecast],
+        updatedAt: Date = Date(),
+        isStale: Bool = false
+    ) {
+        self.cityName = cityName
+        self.temperature = temperature
+        self.apparentTemperature = apparentTemperature
+        self.humidity = humidity
+        self.windSpeedKmh = windSpeedKmh
+        self.wmoCode = wmoCode
+        self.isDay = isDay
+        self.sunriseText = sunriseText
+        self.sunsetText = sunsetText
+        self.daily = daily
+        self.updatedAt = updatedAt
+        self.isStale = isStale
+    }
+
+    public var conditionKind: WeatherConditionKind {
+        WeatherConditionKind.from(wmoCode: wmoCode, isDay: isDay)
+    }
+
+    public var conditionText: String {
+        WeatherConditionKind.describe(wmoCode: wmoCode)
+    }
+}
+
+// MARK: - Media / Now Playing
+
+public struct NowPlayingTrack: Equatable, Sendable {
+    public var title: String
+    public var artist: String
+    public var album: String
+    public var sourceApp: String
+    public var isPlaying: Bool
+    public var position: Double
+    public var duration: Double
+    public var sampledAt: Date
+    public var artworkURL: String?
+    public var artworkData: Data?
+
+    public init(
+        title: String = "",
+        artist: String = "",
+        album: String = "",
+        sourceApp: String = "",
+        isPlaying: Bool = false,
+        position: Double = 0,
+        duration: Double = 0,
+        sampledAt: Date = Date(),
+        artworkURL: String? = nil,
+        artworkData: Data? = nil
+    ) {
+        self.title = title
+        self.artist = artist
+        self.album = album
+        self.sourceApp = sourceApp
+        self.isPlaying = isPlaying
+        self.position = position
+        self.duration = duration
+        self.sampledAt = sampledAt
+        self.artworkURL = artworkURL
+        self.artworkData = artworkData
+    }
+
+    public var hasTrack: Bool {
+        !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public var trackKey: String {
+        "\(title.lowercased())|\(artist.lowercased())"
+    }
+
+    public func estimatedPosition(at now: Date = Date()) -> Double {
+        guard isPlaying else { return position }
+        let elapsed = max(0, now.timeIntervalSince(sampledAt))
+        let next = position + elapsed
+        return duration > 0 ? min(next, duration) : next
+    }
+}
+
+// MARK: - System Performance
+
+public struct PerformanceSnapshot: Equatable, Sendable {
+    public var cpuUsage: Double = 0            // 0..100
+    public var cpuCores: Int = ProcessInfo.processInfo.processorCount
+    public var perCoreUsage: [Double] = []
+    public var memoryUsedGB: Double = 0
+    public var memoryTotalGB: Double = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0
+    public var memoryPercent: Double = 0       // 0..100
+    public var diskReadMBs: Double = 0
+    public var diskWriteMBs: Double = 0
+    public var netDownKBs: Double = 0
+    public var netUpKBs: Double = 0
+    public var batteryPercent: Int? = nil
+    public var isCharging: Bool = false
+
+    public init() {}
+}
+
+// MARK: - Wireless / Bluetooth Devices
+
+public enum WirelessDeviceKind: String, Codable, Sendable {
+    case airpods, headphones, keyboard, mouse, trackpad, gamepad, speaker, other
+
+    public var sfSymbol: String {
+        switch self {
+        case .airpods: return "airpodspro"
+        case .headphones: return "headphones"
+        case .keyboard: return "keyboard.fill"
+        case .mouse: return "computermouse.fill"
+        case .trackpad: return "rectangle.and.hand.point.up.left.filled"
+        case .gamepad: return "gamecontroller.fill"
+        case .speaker: return "hifispeaker.fill"
+        case .other: return "dot.radiowaves.left.and.right"
+        }
+    }
+
+    public static func infer(from name: String) -> WirelessDeviceKind {
+        let lower = name.lowercased()
+        if lower.contains("airpods") || lower.contains("buds") || lower.contains("freebuds") {
+            return .airpods
+        }
+        if lower.contains("headphone") || lower.contains("wh-") || lower.contains("beats") || lower.contains("耳机") || lower.contains("shokz") || lower.contains("open") {
+            return .headphones
+        }
+        if lower.contains("trackpad") || lower.contains("触控板") {
+            return .trackpad
+        }
+        if lower.contains("keyboard") || lower.contains("keychron") || lower.contains("hhkb") || lower.contains("键盘") {
+            return .keyboard
+        }
+        if lower.contains("mouse") || lower.contains("mx master") || lower.contains("mx anywhere") || lower.contains("viper") || lower.contains("鼠标") {
+            return .mouse
+        }
+        if lower.contains("xbox") || lower.contains("dualsense") || lower.contains("dualshock") || lower.contains("controller") || lower.contains("joy-con") || lower.contains("手柄") {
+            return .gamepad
+        }
+        if lower.contains("speaker") || lower.contains("homepod") || lower.contains("soundlink") || lower.contains("音箱") {
+            return .speaker
+        }
+        return .other
+    }
+}
+
+public struct BluetoothDeviceInfo: Identifiable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    public var kind: WirelessDeviceKind
+    public var connected: Bool
+    public var batteryPercent: Int?
+    public var leftBattery: Int?
+    public var rightBattery: Int?
+    public var caseBattery: Int?
+    public var sourceLabel: String
+
+    public init(
+        id: String,
+        name: String,
+        kind: WirelessDeviceKind? = nil,
+        connected: Bool = true,
+        batteryPercent: Int? = nil,
+        leftBattery: Int? = nil,
+        rightBattery: Int? = nil,
+        caseBattery: Int? = nil,
+        sourceLabel: String = "蓝牙"
+    ) {
+        self.id = id
+        self.name = name
+        self.kind = kind ?? WirelessDeviceKind.infer(from: name)
+        self.connected = connected
+        self.batteryPercent = batteryPercent
+        self.leftBattery = leftBattery
+        self.rightBattery = rightBattery
+        self.caseBattery = caseBattery
+        self.sourceLabel = sourceLabel
+    }
+
+    public var primaryBattery: Int? {
+        if let batteryPercent { return batteryPercent }
+        let earbuds = [leftBattery, rightBattery].compactMap { $0 }
+        return earbuds.min()
+    }
+}
+
+// MARK: - Transient System HUD Toast
+
+public struct IslandToast: Identifiable, Equatable, Sendable {
+    public var id = UUID()
+    public var icon: String
+    public var title: String
+    public var detail: String
+    public var progress: Double?   // 0..1 for volume/brightness bar
+    public var accentHex: String
+    public var duration: TimeInterval
+
+    public init(
+        icon: String,
+        title: String,
+        detail: String,
+        progress: Double? = nil,
+        accentHex: String = "#3EACF8",
+        duration: TimeInterval = 2.4
+    ) {
+        self.icon = icon
+        self.title = title
+        self.detail = detail
+        self.progress = progress
+        self.accentHex = accentHex
+        self.duration = duration
+    }
+}

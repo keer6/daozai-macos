@@ -1,0 +1,80 @@
+<div align="center">
+
+# 岛仔 · Daozai for macOS
+
+**一座小岛，装下 macOS 桌面日常。**
+
+使用原生 **Swift + SwiftUI + AppKit** 打造的 macOS 桌面信息岛，致敬开源项目 [Renly1994/xiaotang-daozai](https://github.com/Renly1994/xiaotang-daozai)。
+
+[![macOS](https://img.shields.io/badge/macOS-14%2B%20(Apple%20Silicon%20%2F%20Intel)-000000?logo=apple)](https://github.com/keer6/daozai-macos)
+[![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-F05138?logo=swift&logoColor=white)](Package.swift)
+[![License](https://img.shields.io/badge/License-MIT-3cbf91)](LICENSE)
+[![Inspired By](https://img.shields.io/badge/Inspired%20by-xiaotang--daozai-7955b8)](https://github.com/Renly1994/xiaotang-daozai)
+
+</div>
+
+> **开源致敬声明**：本项目是面向 macOS 平台的独立原生复刻实现，视觉设计、刘海廓形、皮肤体系、矢量小岛宠物与交互理念均致敬并适配自优秀开源项目 **[岛仔 · xiaotang-daozai](https://github.com/Renly1994/xiaotang-daozai)**（MIT License，原版面向 Windows / Rust + egui）。本项目并非原仓库官方版本；如果你使用 Windows，请前往原仓库支持原作者并点亮 Star！完整归属声明见 [NOTICE](NOTICE)。
+
+---
+
+## 核心特性
+
+### 1. 原生 macOS 灵动岛与刘海融合
+- **非激活置顶浮窗（`NSPanel`）**：操作切歌、喝水打卡、复制剪贴板不抢占前台应用焦点；支持全屏 Space、岛外精准点击穿透、可选「在截图和录屏中隐藏」（`NSWindow.sharingType = .none`）。
+- **MacBook 物理刘海左右翼适配**：在带刘海的 MacBook 屏幕上自动读取物理刘海宽度，收起态以左右翼自然包裹摄像头（左翼宠物/天气/番茄，右翼时间/波形/性能），歌词与系统提示平滑展现在刘海正下方，永不被遮挡；在外接显示器上自动切回紧凑横排形态。
+- **双屏 / 多屏切换**：支持在菜单栏图标或设置中一键切换任意显示器。
+- **五款皮肤 × 两种形态**：**经典黑、奶油、毛玻璃·浅、毛玻璃·深、悬浮云**（随专辑封面主色与光标律动，致敬原版 `@hanhb123` 创意），全部支持 **刘海（外翻肩廓形）** 与 **胶囊** 两种形态，支持 80%–140% 缩放与极简收起模式。
+
+### 2. 岛仔矢量宠物伙伴
+- 忠实移植原版 [pet.rs](https://github.com/Renly1994/xiaotang-daozai/blob/main/src/pet.rs) 的状态机与表情细节：目光跟随鼠标移动、自然眨眼、听歌戴蓝色耳机拿麦克风唱歌、专注时眯眼、低电量抱电池、高 CPU 负载吹小风扇、深夜盖被子打盹冒 `z`、喝水/完成待办触发互动反馈。
+
+### 3. 九大内置功能页（支持箭头、圆点与鼠标水平滚轮翻页）
+1. **音乐与歌词**：联动 Apple Music / Spotify / 网易云播放控制、进度条拖动与音量微调；自动拉取 LRCLIB 与网易云同步 LRC 歌词，支持「岛上单行歌词」与歌词时间偏移。
+2. **番茄专注**：专注 / 休息双模式圆环倒计时，收起态常驻进度，完成时播放提示音并发送系统通知。
+3. **健康提醒**：饮水目标进度环（喝一口 / 撤销 / 定时提醒）与久坐活动提醒。
+4. **文件置物架 & 剪贴板历史**：拖拽文件到小岛临时收集、点击打开 / 访达定位 / 直接拖出到其他应用；自动记录最近 30 条文字（跳过密码管理器的敏感项）并识别高亮 4–8 位验证码。
+5. **待办清单**：支持单次、每天、工作日、每周重复规则，新的一天自动重置。
+6. **日程与农历**：原生接入 macOS EventKit 系统日历（iCloud / Google / 飞书等）+ 本机新建日程，月历自带中国农历与传统节日。
+7. **当地天气**：接入 Open-Meteo（免费免 Key），支持自动定位与中英文城市搜索，展示体感/湿度/风速/日出日落及 7 日高低温双曲线，支持离线缓存与常驻温度。
+8. **系统性能**：原生 Mach / IOKit / `getifaddrs` 实时采样 CPU（含分核柱状图）、内存、磁盘读写与实时网速波形。
+9. **无线设备与蓝牙**：通过 IOKit HID 与蓝牙服务展示妙控键鼠、AirPods（左/右耳）及常见蓝牙外设电量圆环。
+
+### 4. 系统状态 HUD
+调节系统音量 / 静音、切换大写锁定、电源充放电切换、Wi-Fi / 以太网连接状态变化均在小岛顶部平滑提示。
+
+---
+
+## 快速构建与运行
+
+环境要求：**macOS 14+**、**Xcode（Swift 5.10+）**，零第三方依赖。
+
+```bash
+git clone https://github.com/keer6/daozai-macos.git
+cd daozai-macos
+
+# 运行核心单元测试
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
+
+# 编译 Release 版本、打包为 build/Daozai.app 并立即启动
+chmod +x scripts/bundle.sh
+./scripts/bundle.sh --release --run
+```
+
+打包完成后，可将 `build/Daozai.app` 直接拖入 `/Applications` 使用。双击已运行的 `Daozai.app` 或点击菜单栏图标可随时展开小岛与打开设置。
+
+---
+
+## 隐私与权限说明
+
+- 本机配置、待办、饮水记录、剪贴板历史、天气与歌词缓存均保存在 `~/Library/Application Support/Daozai`，不设自建云端服务器。
+- **日历权限**：按需授权，用于通过 macOS EventKit 读取系统日历日程。
+- **自动化权限（Apple Events）**：控制 Apple Music / Spotify 播放时由系统弹窗请求授权。
+- **蓝牙权限**：用于读取已连接蓝牙外设及耳机电量。
+
+---
+
+## 开源许可与致谢
+
+- 本项目原创代码遵循 **[MIT License](LICENSE)**。
+- 衷心感谢 **[Renly1994/xiaotang-daozai](https://github.com/Renly1994/xiaotang-daozai)** 原作者与社区贡献者（详见 [NOTICE](NOTICE)）。
+- 感谢 Open-Meteo 与 LRCLIB 提供的开放公共接口。

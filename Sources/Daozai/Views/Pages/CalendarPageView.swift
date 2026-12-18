@@ -1,0 +1,290 @@
+import SwiftUI
+import DaozaiCore
+
+public struct CalendarPageView: View {
+    @ObservedObject var vm: DaozaiViewModel
+    let palette: SkinPalette
+
+    @State private var addingEvent = false
+    @State private var draftTitle = ""
+    @State private var draftHour = 14
+    @State private var draftMinute = 0
+
+    private let cal: Calendar = {
+        var c = Calendar.current
+        c.firstWeekday = 2 // Monday first (matching Daozai screenshot)
+        return c
+    }()
+
+    public var body: some View {
+        HStack(spacing: 12) {
+            // Left: Month calendar + Lunar date
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Button { vm.shiftCalendarMonth(by: -1) } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+
+                    Text(monthTitle(vm.calendarMonth))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(palette.primaryText)
+
+                    Button { vm.shiftCalendarMonth(by: 1) } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    Text(LunarCalendar.info(for: vm.selectedCalendarDay).fullLabel)
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(DaozaiColors.blue)
+                }
+
+                // Weekday header
+                HStack(spacing: 0) {
+                    ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { wd in
+                        Text(wd)
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(palette.dimText)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+
+                // Month grid (6 rows max)
+                let cells = monthGridDates(for: vm.calendarMonth)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 3) {
+                    ForEach(cells, id: \.self) { date in
+                        let inMonth = cal.isDate(date, equalTo: vm.calendarMonth, toGranularity: .month)
+                        let isSelected = cal.isDate(date, inSameDayAs: vm.selectedCalendarDay)
+                        let isToday = cal.isDateInToday(date)
+                        let hasEvent = vm.calendarEvents.contains { cal.isDate($0.startDate, inSameDayAs: date) }
+
+                        Button {
+                            vm.selectedCalendarDay = date
+                        } label: {
+                            VStack(spacing: 1) {
+                                Text("\(cal.component(.day, from: date))")
+                                    .font(.system(size: 10, weight: isToday || isSelected ? .bold : .regular, design: .rounded))
+                                    .foregroundStyle(
+                                        isSelected ? .white : (inMonth ? (isToday ? DaozaiColors.blue : palette.primaryText) : palette.dimText.opacity(0.45))
+                                    )
+                                    .frame(width: 19, height: 17)
+                                    .background(
+                                        Circle().fill(isSelected ? DaozaiColors.blue : Color.clear)
+                                    )
+                                Circle()
+                                    .fill(hasEvent ? (isSelected ? .white : DaozaiColors.blue) : Color.clear)
+                                    .frame(width: 3, height: 3)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .frame(width: 168)
+
+            // Right: Selected Day Timeline
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(dayTitle(vm.selectedCalendarDay))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(palette.primaryText)
+                    Spacer()
+                    if !vm.calendarAuthorized {
+                        Button("连接系统日历") {
+                            vm.requestCalendarPermission()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(DaozaiColors.blue)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule().fill(DaozaiColors.blue.opacity(0.16)))
+                    }
+                    Button {
+                        addingEvent.toggle()
+                        vm.isEditingInput = addingEvent
+                    } label: {
+                        Text(addingEvent ? "取消" : "+ 新增")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(addingEvent ? palette.secondaryText : .white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2.5)
+                            .background(Capsule().fill(addingEvent ? palette.buttonBackground : DaozaiColors.blue))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if addingEvent {
+                    addEventForm
+                } else {
+                    dayTimelineList
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .padding(.horizontal, 4)
+        .onDisappear {
+            if addingEvent {
+                addingEvent = false
+                vm.isEditingInput = false
+            }
+        }
+    }
+
+    private var addEventForm: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            TextField("日程标题，回车保存…", text: $draftTitle)
+                .textFieldStyle(.plain)
+                .font(.system(size: 11.5))
+                .foregroundStyle(palette.primaryText)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5.5)
+                .background(RoundedRectangle(cornerRadius: 7).fill(palette.buttonBackground))
+                .onSubmit { commitEvent() }
+
+            HStack(spacing: 6) {
+                Text("时间")
+                    .font(.system(size: 10.5))
+                    .foregroundStyle(palette.secondaryText)
+                Stepper(value: $draftHour, in: 0...23) {
+                    Text(String(format: "%02d:%02d", draftHour, draftMinute))
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(palette.primaryText)
+                }
+                .controlSize(.mini)
+                Spacer()
+                Button("保存") { commitEvent() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3.5)
+                    .background(Capsule().fill(DaozaiColors.green))
+            }
+        }
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.cardBackground))
+    }
+
+    private var dayTimelineList: some View {
+        let dayEvents = vm.calendarEvents.filter { cal.isDate($0.startDate, inSameDayAs: vm.selectedCalendarDay) }
+
+        return Group {
+            if dayEvents.isEmpty {
+                VStack(spacing: 4) {
+                    Image(systemName: "calendar.badge.checkmark")
+                        .font(.system(size: 18))
+                        .foregroundStyle(palette.dimText)
+                    Text("当日暂无日程安排")
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.secondaryText)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.cardBackground))
+            } else {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 5) {
+                        ForEach(dayEvents) { event in
+                            HStack(spacing: 7) {
+                                RoundedRectangle(cornerRadius: 2)
+                                    .fill(DaozaiColors.fromHex(event.colorHex))
+                                    .frame(width: 3, height: 24)
+
+                                VStack(alignment: .leading, spacing: 1.5) {
+                                    Text(event.title)
+                                        .font(.system(size: 11.5, weight: .medium))
+                                        .foregroundStyle(palette.primaryText)
+                                        .lineLimit(1)
+                                    HStack(spacing: 5) {
+                                        Text(event.isAllDay ? "全天" : "\(timeText(event.startDate)) - \(timeText(event.endDate))")
+                                            .font(.system(size: 9.5, design: .monospaced))
+                                            .foregroundStyle(palette.secondaryText)
+                                        if let countdown = countdownBadge(for: event) {
+                                            Text(countdown)
+                                                .font(.system(size: 9, weight: .semibold))
+                                                .foregroundStyle(DaozaiColors.blue)
+                                                .padding(.horizontal, 5)
+                                                .padding(.vertical, 1)
+                                                .background(Capsule().fill(DaozaiColors.blue.opacity(0.16)))
+                                        }
+                                    }
+                                }
+                                Spacer(minLength: 0)
+
+                                if event.isLocal {
+                                    Button {
+                                        vm.deleteLocalCalendarEvent(event)
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 9, weight: .bold))
+                                            .foregroundStyle(palette.dimText)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 5)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(palette.cardBackground))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func commitEvent() {
+        guard !draftTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        var comps = cal.dateComponents([.year, .month, .day], from: vm.selectedCalendarDay)
+        comps.hour = draftHour
+        comps.minute = draftMinute
+        let start = cal.date(from: comps) ?? vm.selectedCalendarDay
+        vm.addLocalCalendarEvent(title: draftTitle, startDate: start)
+        draftTitle = ""
+        addingEvent = false
+        vm.isEditingInput = false
+    }
+
+    private func monthTitle(_ date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "yyyy年M月"
+        return fmt.string(from: date)
+    }
+
+    private func dayTitle(_ date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "M月d日"
+        let prefix = cal.isDateInToday(date) ? "今天 · " : ""
+        return prefix + fmt.string(from: date)
+    }
+
+    private func timeText(_ date: Date) -> String {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "HH:mm"
+        return fmt.string(from: date)
+    }
+
+    private func countdownBadge(for event: CalendarEventItem) -> String? {
+        guard !event.isAllDay else { return nil }
+        let mins = Int(event.startDate.timeIntervalSinceNow / 60.0)
+        if mins > 0 && mins <= 120 {
+            return "\(mins) 分钟后"
+        }
+        return nil
+    }
+
+    private func monthGridDates(for month: Date) -> [Date] {
+        guard let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: month)) else { return [] }
+        let weekday = cal.component(.weekday, from: monthStart)
+        let offsetToMonday = (weekday + 5) % 7
+        guard let gridStart = cal.date(byAdding: .day, value: -offsetToMonday, to: monthStart) else { return [] }
+        return (0..<35).compactMap { cal.date(byAdding: .day, value: $0, to: gridStart) }
+    }
+}

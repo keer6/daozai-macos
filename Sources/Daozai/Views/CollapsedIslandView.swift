@@ -1,0 +1,264 @@
+import SwiftUI
+import DaozaiCore
+
+/// Collapsed Daozai island bar: seamlessly wraps around a MacBook hardware notch with left/right wings,
+/// or renders as a compact horizontal pill on external displays / capsule mode.
+public struct CollapsedIslandView: View {
+    @ObservedObject var vm: DaozaiViewModel
+    let palette: SkinPalette
+
+    private var isHardwareNotchDocked: Bool {
+        vm.hasHardwareNotch && vm.settings.form == .notch
+    }
+
+    public var body: some View {
+        if vm.settings.minimalMode && vm.activeToast == nil {
+            minimalStrip
+        } else if let toast = vm.activeToast {
+            if isHardwareNotchDocked {
+                VStack(spacing: 0) {
+                    Spacer().frame(height: max(32, vm.hardwareNotchHeight))
+                    toastHUD(toast)
+                        .frame(height: 30)
+                }
+            } else {
+                toastHUD(toast)
+            }
+        } else if vm.shouldShowCollapsedLyrics, let line = vm.currentLyricText {
+            if isHardwareNotchDocked {
+                VStack(spacing: 0) {
+                    Spacer().frame(height: max(32, vm.hardwareNotchHeight))
+                    lyricsBar(line: line)
+                        .frame(height: 28)
+                }
+            } else {
+                lyricsBar(line: line)
+            }
+        } else if isHardwareNotchDocked {
+            notchedWingBar
+        } else {
+            standardBar
+        }
+    }
+
+    private var minimalStrip: some View {
+        Capsule()
+            .fill(palette.primaryText.opacity(0.38))
+            .frame(width: 48, height: 4.5)
+    }
+
+    /// MacBook notched display layout: Left wing (Pet + Weather/Pomodoro) | Hardware Notch Gap | Right wing (Clock + Wave/Perf)
+    private var notchedWingBar: some View {
+        let notchH = max(32, vm.hardwareNotchHeight)
+        return HStack(spacing: 0) {
+            // Left Wing
+            HStack(spacing: 5) {
+                Spacer(minLength: 0)
+                if vm.settings.showPet {
+                    DaozaiPetView(
+                        engine: vm.petEngine,
+                        time: vm.animationTime,
+                        ink: palette.petInk
+                    )
+                    .frame(width: 40, height: 26)
+                }
+                if vm.pomodoroRunning {
+                    HStack(spacing: 3) {
+                        Circle()
+                            .fill(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                            .frame(width: 5, height: 5)
+                        Text(vm.pomodoroFormatted)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                    }
+                } else if vm.settings.showResidentWeather, let w = vm.weather {
+                    HStack(spacing: 2.5) {
+                        Image(systemName: w.conditionKind.sfSymbol)
+                            .symbolRenderingMode(.multicolor)
+                            .font(.system(size: 10.5))
+                        Text("\(Int(round(w.temperature)))°")
+                            .font(.system(size: 11.5, weight: .medium, design: .rounded).monospacedDigit())
+                            .foregroundStyle(palette.primaryText.opacity(0.92))
+                    }
+                }
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 8)
+            .frame(maxWidth: .infinity)
+
+            // Hardware Notch Center Gap (unobstructed physical camera cutout)
+            Spacer()
+                .frame(width: max(160, vm.hardwareNotchWidth))
+
+            // Right Wing
+            HStack(spacing: 6) {
+                Text(vm.clockText)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(palette.primaryText)
+
+                if vm.settings.showResidentLunar {
+                    Text(vm.lunarShortText)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(palette.secondaryText)
+                }
+
+                if vm.settings.showResidentPerformance {
+                    Text("\(Int(round(vm.performance.cpuUsage)))%")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(DaozaiColors.mint)
+                }
+
+                if vm.nowPlaying.isPlaying {
+                    AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
+                        .frame(width: 16, height: 11)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, 18)
+            .frame(maxWidth: .infinity)
+        }
+        .frame(height: notchH)
+    }
+
+    private var standardBar: some View {
+        HStack(spacing: 7) {
+            if vm.settings.showPet {
+                DaozaiPetView(
+                    engine: vm.petEngine,
+                    time: vm.animationTime,
+                    ink: palette.petInk
+                )
+                .frame(width: 40, height: 26)
+            }
+
+            Text(vm.clockText)
+                .font(.system(size: 13.5, weight: .semibold, design: .rounded).monospacedDigit())
+                .foregroundStyle(palette.primaryText)
+
+            if vm.settings.showResidentLunar {
+                Text(vm.lunarShortText)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(palette.secondaryText)
+            }
+
+            if vm.pomodoroRunning {
+                HStack(spacing: 3) {
+                    Circle()
+                        .fill(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                        .frame(width: 5.5, height: 5.5)
+                    Text(vm.pomodoroFormatted)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                        .foregroundStyle(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                }
+            }
+
+            if vm.settings.showResidentWeather, let w = vm.weather {
+                HStack(spacing: 3) {
+                    Image(systemName: w.conditionKind.sfSymbol)
+                        .symbolRenderingMode(.multicolor)
+                        .font(.system(size: 11))
+                    Text("\(Int(round(w.temperature)))°")
+                        .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundStyle(palette.primaryText.opacity(0.92))
+                }
+            }
+
+            if vm.settings.showResidentPerformance {
+                Text("CPU \(Int(round(vm.performance.cpuUsage)))%")
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(DaozaiColors.mint)
+            }
+
+            if vm.nowPlaying.isPlaying {
+                AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
+                    .frame(width: 18, height: 12)
+            }
+        }
+        .padding(.horizontal, vm.settings.form == .notch ? 20 : 14)
+        .frame(height: 30)
+    }
+
+    private func lyricsBar(line: String) -> some View {
+        HStack(spacing: 8) {
+            if let data = vm.nowPlaying.artworkData, let nsImage = NSImage(data: data) {
+                Image(nsImage: nsImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 18, height: 18)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            } else {
+                Image(systemName: "music.note")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(DaozaiColors.accent(for: .music))
+            }
+
+            Text(line)
+                .font(.system(size: 12.5, weight: .medium))
+                .foregroundStyle(palette.primaryText)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 230, alignment: .leading)
+
+            AudioWaveBars(time: vm.animationTime, color: palette.primaryText.opacity(0.85))
+                .frame(width: 16, height: 11)
+        }
+        .padding(.horizontal, vm.settings.form == .notch ? 22 : 13)
+        .frame(height: 28)
+    }
+
+    private func toastHUD(_ toast: IslandToast) -> some View {
+        let accent = DaozaiColors.fromHex(toast.accentHex)
+        return HStack(spacing: 8) {
+            Image(systemName: toast.icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(accent)
+
+            Text(toast.title)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(palette.primaryText)
+
+            if let progress = toast.progress {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(palette.trackBackground)
+                        Capsule()
+                            .fill(accent)
+                            .frame(width: max(4, geo.size.width * CGFloat(max(0, min(1, progress)))))
+                    }
+                }
+                .frame(width: 82, height: 5)
+            }
+
+            Text(toast.detail)
+                .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
+                .foregroundStyle(palette.secondaryText)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, vm.settings.form == .notch ? 22 : 14)
+        .frame(height: 30)
+    }
+}
+
+public struct AudioWaveBars: View {
+    public let time: Double
+    public let color: Color
+
+    public init(time: Double, color: Color) {
+        self.time = time
+        self.color = color
+    }
+
+    public var body: some View {
+        HStack(spacing: 2) {
+            ForEach(0..<4, id: \.self) { i in
+                let phase = sin(time * (5.2 + Double(i) * 1.1) + Double(i) * 1.4)
+                let h = 3.5 + (phase * 0.5 + 0.5) * 8.5
+                Capsule()
+                    .fill(color)
+                    .frame(width: 2.2, height: h)
+            }
+        }
+    }
+}

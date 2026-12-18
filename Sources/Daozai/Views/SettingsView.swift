@@ -1,0 +1,400 @@
+import SwiftUI
+import AppKit
+import DaozaiCore
+
+public struct SettingsView: View {
+    @ObservedObject var vm: DaozaiViewModel
+    @State private var selectedTab: SettingsTab = .appearance
+    @State private var cityDraft: String = ""
+
+    public enum SettingsTab: String, CaseIterable, Identifiable {
+        case appearance = "外观与位置"
+        case pages = "页面与常驻"
+        case daily = "专注与健康"
+        case weatherMusic = "天气与歌词"
+        case about = "关于岛仔"
+
+        public var id: String { rawValue }
+
+        public var icon: String {
+            switch self {
+            case .appearance: return "paintbrush.fill"
+            case .pages: return "square.grid.2x2.fill"
+            case .daily: return "heart.circle.fill"
+            case .weatherMusic: return "cloud.sun.fill"
+            case .about: return "info.circle.fill"
+            }
+        }
+    }
+
+    public init(vm: DaozaiViewModel) {
+        self.vm = vm
+        _cityDraft = State(initialValue: vm.settings.weatherCity)
+    }
+
+    public var body: some View {
+        HStack(spacing: 0) {
+            // Left Sidebar
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(Color.black)
+                            .frame(width: 28, height: 28)
+                        HStack(spacing: 4) {
+                            Capsule().fill(.white).frame(width: 3, height: 8)
+                            Capsule().fill(.white).frame(width: 3, height: 8)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("岛仔 · Daozai")
+                            .font(.system(size: 13, weight: .bold))
+                        Text("macOS 原生版")
+                            .font(.system(size: 10))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 12)
+
+                ForEach(SettingsTab.allCases) { tab in
+                    Button {
+                        selectedTab = tab
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 12.5))
+                                .frame(width: 18)
+                            Text(tab.rawValue)
+                                .font(.system(size: 12.5, weight: selectedTab == tab ? .semibold : .regular))
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(selectedTab == tab ? Color.accentColor.opacity(0.16) : Color.clear)
+                        )
+                        .foregroundStyle(selectedTab == tab ? Color.accentColor : .primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Spacer()
+            }
+            .padding(.horizontal, 8)
+            .frame(width: 164)
+            .background(Color(nsColor: .windowBackgroundColor))
+
+            Divider()
+
+            // Right Detail Area
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    switch selectedTab {
+                    case .appearance:
+                        appearanceSection
+                    case .pages:
+                        pagesSection
+                    case .daily:
+                        dailySection
+                    case .weatherMusic:
+                        weatherMusicSection
+                    case .about:
+                        aboutSection
+                    }
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(width: 620, height: 460)
+    }
+
+    // MARK: - Appearance
+
+    private var appearanceSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("外观与形态")
+                .font(.title3.bold())
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("皮肤")
+                    .font(.headline)
+
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    ForEach(IslandSkin.allCases) { skin in
+                        let selected = vm.settings.skin == skin
+                        Button {
+                            vm.settings.skin = skin
+                        } label: {
+                            VStack(alignment: .leading, spacing: 5) {
+                                skinPreviewSwatch(skin)
+                                    .frame(height: 36)
+                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .stroke(selected ? Color.accentColor : Color.primary.opacity(0.12), lineWidth: selected ? 2 : 1)
+                                    )
+                                Text(skin.displayName)
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text(skin.subtitle)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .padding(8)
+                            .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Divider()
+
+            HStack {
+                Text("小岛形态")
+                Spacer()
+                Picker("", selection: $vm.settings.form) {
+                    ForEach(IslandForm.allCases) { form in
+                        Text(form.displayName).tag(form)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 160)
+            }
+
+            HStack {
+                Text("显示屏幕")
+                Spacer()
+                Picker("", selection: $vm.settings.displayName) {
+                    Text("跟随主屏幕").tag("")
+                    ForEach(NSScreen.screens, id: \.localizedName) { screen in
+                        Text(screen.localizedName).tag(screen.localizedName)
+                    }
+                }
+                .frame(width: 220)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("岛体大小")
+                    Spacer()
+                    Text("\(Int(round(vm.settings.scale * 100)))%")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                Slider(value: $vm.settings.scale, in: 0.8...1.4, step: 0.05)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("水平位置偏移")
+                    Spacer()
+                    Text("\(Int(round(vm.settings.horizontalOffset))) pt")
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                    if abs(vm.settings.horizontalOffset) > 1 {
+                        Button("居中") { vm.settings.horizontalOffset = 0 }
+                            .controlSize(.mini)
+                    }
+                }
+                Slider(value: $vm.settings.horizontalOffset, in: -400...400, step: 10)
+            }
+
+            Toggle("极简收起模式（仅显示细小药丸条）", isOn: $vm.settings.minimalMode)
+            Toggle("鼠标靠近时自动展开", isOn: $vm.settings.hoverToExpand)
+            Toggle("在截图和录屏中隐藏岛仔", isOn: $vm.settings.excludeFromCapture)
+        }
+    }
+
+    @ViewBuilder
+    private func skinPreviewSwatch(_ skin: IslandSkin) -> some View {
+        switch skin {
+        case .classicBlack:
+            Color.black
+        case .cream:
+            Color(red: 250/255, green: 245/255, blue: 236/255)
+        case .frostedLight:
+            LinearGradient(colors: [.white.opacity(0.9), Color(white: 0.85)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .frostedDark:
+            LinearGradient(colors: [Color(white: 0.16), Color(white: 0.28)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .floatingCloud:
+            LinearGradient(colors: [DaozaiColors.purple.opacity(0.85), DaozaiColors.cyan.opacity(0.65), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+        }
+    }
+
+    // MARK: - Pages & Resident Bar
+
+    private var pagesSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("页面与常驻栏")
+                .font(.title3.bold())
+
+            GroupBox("收起状态常驻显示") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("显示岛仔宠物伙伴", isOn: $vm.settings.showPet)
+                    Toggle("24 小时制时钟", isOn: $vm.settings.use24HourClock)
+                    Toggle("常驻显示农历日期", isOn: $vm.settings.showResidentLunar)
+                    Toggle("常驻显示当前天气", isOn: $vm.settings.showResidentWeather)
+                    Toggle("常驻显示 CPU 占用", isOn: $vm.settings.showResidentPerformance)
+                    Toggle("播放音乐时显示岛上单行歌词", isOn: $vm.settings.showIslandLyrics)
+                }
+                .padding(6)
+            }
+
+            GroupBox("启用的功能页面") {
+                VStack(spacing: 6) {
+                    ForEach(IslandPage.allCases) { page in
+                        let enabled = vm.settings.enabledPages.contains(page)
+                        HStack {
+                            Image(systemName: page.symbolName)
+                                .foregroundStyle(DaozaiColors.accent(for: page))
+                                .frame(width: 20)
+                            Text(page.titlePrefix + page.titleAccent)
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { enabled },
+                                set: { on in
+                                    if on {
+                                        if !vm.settings.enabledPages.contains(page) {
+                                            vm.settings.enabledPages.append(page)
+                                        }
+                                    } else if vm.settings.enabledPages.count > 1 {
+                                        vm.settings.enabledPages.removeAll { $0 == page }
+                                    }
+                                }
+                            ))
+                            .labelsHidden()
+                        }
+                    }
+                }
+                .padding(6)
+            }
+        }
+    }
+
+    // MARK: - Daily & Health
+
+    private var dailySection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("专注、健康与剪贴板")
+                .font(.title3.bold())
+
+            GroupBox("番茄专注") {
+                VStack(spacing: 8) {
+                    Stepper("专注时长：\(vm.settings.focusMinutes) 分钟", value: $vm.settings.focusMinutes, in: 5...90, step: 5)
+                    Stepper("休息时长：\(vm.settings.breakMinutes) 分钟", value: $vm.settings.breakMinutes, in: 1...30, step: 1)
+                }
+                .padding(6)
+            }
+
+            GroupBox("饮水与久坐") {
+                VStack(spacing: 8) {
+                    Stepper("每日饮水目标：\(vm.settings.waterGoalML) ml", value: $vm.settings.waterGoalML, in: 500...5000, step: 250)
+                    Stepper("单次喝一口：\(vm.settings.waterCupML) ml", value: $vm.settings.waterCupML, in: 50...600, step: 50)
+                    Toggle("开启定时饮水提醒", isOn: $vm.settings.waterReminderEnabled)
+                    Stepper("饮水提醒间隔：\(vm.settings.waterReminderMinutes) 分钟", value: $vm.settings.waterReminderMinutes, in: 15...180, step: 15)
+                    Divider()
+                    Toggle("开启久坐活动提醒", isOn: $vm.settings.standReminderEnabled)
+                    Stepper("久坐提醒间隔：\(vm.settings.standReminderMinutes) 分钟", value: $vm.settings.standReminderMinutes, in: 15...120, step: 15)
+                }
+                .padding(6)
+            }
+
+            GroupBox("剪贴板历史") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle("记录最近 30 条文字剪贴板（自动跳过密码管理器）", isOn: $vm.settings.clipboardEnabled)
+                    Text("检测到 4–8 位验证码时会在小岛顶部弹窗提示，点击即可复制。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(6)
+            }
+        }
+    }
+
+    // MARK: - Weather & Lyrics
+
+    private var weatherMusicSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("天气与歌词")
+                .font(.title3.bold())
+
+            GroupBox("当地天气（Open-Meteo）") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        TextField("输入城市名（中英文均可，留空则自动定位）", text: $cityDraft)
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { applyCity() }
+                        Button("保存并刷新") { applyCity() }
+                        Button("自动定位") {
+                            cityDraft = ""
+                            vm.settings.weatherCity = ""
+                            vm.refreshWeather()
+                        }
+                    }
+                    if let w = vm.weather {
+                        Text("当前已加载：\(w.cityName) · \(w.conditionText) \(Int(round(w.temperature)))°")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .padding(6)
+            }
+
+            GroupBox("同步歌词时间偏移") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("偏移量（正值提前显示，负值延后显示）")
+                        Spacer()
+                        Text(String(format: "%+.1f 秒", vm.settings.lyricsOffsetSeconds))
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $vm.settings.lyricsOffsetSeconds, in: -5.0...5.0, step: 0.2)
+                    Text("歌词数据优先查询 LRCLIB 与网易云公开接口，匹配成功后自动缓存在本机。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(6)
+            }
+        }
+    }
+
+    // MARK: - About
+
+    private var aboutSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("岛仔 · Daozai for macOS")
+                .font(.title2.bold())
+            Text("版本 0.1.0 · 原生 Swift + SwiftUI + AppKit 复刻版")
+                .foregroundStyle(.secondary)
+
+            Text("灵感与设计致敬开源项目 Renly1994/xiaotang-daozai（MIT License）。针对 macOS 重新打造原生透明浮窗、刘海贴合、系统毛玻璃、EventKit 日历、CoreAudio 音量、IOKit 性能与蓝牙电量等体验。")
+                .font(.system(size: 12.5))
+                .fixedSize(horizontal: false, vertical: true)
+
+            HStack(spacing: 10) {
+                Button("打开数据目录") {
+                    NSWorkspace.shared.open(DaozaiStorage.baseDirectory)
+                }
+                Button("请求系统日历权限") {
+                    vm.requestCalendarPermission()
+                }
+            }
+            .padding(.top, 4)
+
+            Text("数据保存路径：\(DaozaiStorage.baseDirectory.path)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func applyCity() {
+        vm.settings.weatherCity = cityDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        vm.refreshWeather()
+    }
+}

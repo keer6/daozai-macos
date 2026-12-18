@@ -1,0 +1,202 @@
+import AppKit
+import SwiftUI
+import DaozaiCore
+
+@main
+@MainActor
+public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
+    /// Strongly retain the delegate because `NSApplication.delegate` is weak (critical in Release builds!).
+    private static var retainedDelegate: DaozaiAppDelegate?
+
+    private var viewModel: DaozaiViewModel!
+    private var islandController: IslandWindowController!
+    private var statusItem: NSStatusItem!
+    private var settingsWindow: NSWindow?
+
+    public static func main() {
+        let app = NSApplication.shared
+        let delegate = DaozaiAppDelegate()
+        retainedDelegate = delegate
+        app.delegate = delegate
+        app.run()
+    }
+
+    public func applicationDidFinishLaunching(_ notification: Notification) {
+        // Accessory app: lives cleanly in the top island + Menu Bar with no Dock icon clutter.
+        NSApp.setActivationPolicy(.accessory)
+
+        viewModel = DaozaiViewModel()
+        islandController = IslandWindowController(viewModel: viewModel)
+
+        viewModel.onSettingsChanged = { [weak self] in
+            self?.islandController.repositionOnScreen()
+            self?.islandController.syncCaptureExclusion()
+            self?.rebuildStatusMenu()
+        }
+        viewModel.onKeyFocusChanged = { [weak self] allowed in
+            self?.islandController.setKeyFocusAllowed(allowed)
+        }
+        viewModel.onOpenSettings = { [weak self] in
+            self?.openSettingsWindow()
+        }
+
+        setupMenuBarItem()
+        islandController.show()
+
+        // Greet user immediately on launch so the island is unmistakably visible
+        viewModel.showToast(IslandToast(
+            icon: "sparkles",
+            title: "岛仔已就绪",
+            detail: "悬停顶部展开",
+            accentHex: "#3EACF8",
+            duration: 2.6
+        ))
+    }
+
+    /// Re-opening Daozai.app from Finder or Spotlight expands the island immediately instead of doing nothing.
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        islandController?.show()
+        viewModel?.expand()
+        return true
+    }
+
+    public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    // MARK: - Menu Bar Icon & Quick Actions
+
+    private func setupMenuBarItem() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            button.image = NSImage(systemSymbolName: "capsule.tophalf.filled", accessibilityDescription: "岛仔")
+            button.toolTip = "岛仔 · Daozai"
+        }
+        rebuildStatusMenu()
+    }
+
+    private func rebuildStatusMenu() {
+        guard statusItem != nil, viewModel != nil else { return }
+        let menu = NSMenu()
+
+        let toggleItem = NSMenuItem(title: "展开 / 收起小岛", action: #selector(toggleIsland), keyEquivalent: "d")
+        toggleItem.target = self
+        menu.addItem(toggleItem)
+
+        let pinItem = NSMenuItem(title: "保持展开", action: #selector(togglePin), keyEquivalent: "p")
+        pinItem.target = self
+        pinItem.state = viewModel.isPinnedOpen ? .on : .off
+        menu.addItem(pinItem)
+
+        menu.addItem(.separator())
+
+        // Display selector submenu
+        let displayMenu = NSMenu()
+        let primaryItem = NSMenuItem(title: "跟随主屏幕", action: #selector(selectDisplay(_:)), keyEquivalent: "")
+        primaryItem.target = self
+        primaryItem.representedObject = ""
+        primaryItem.state = viewModel.settings.displayName.isEmpty ? .on : .off
+        displayMenu.addItem(primaryItem)
+        for screen in NSScreen.screens {
+            let item = NSMenuItem(title: screen.localizedName, action: #selector(selectDisplay(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = screen.localizedName
+            item.state = viewModel.settings.displayName == screen.localizedName ? .on : .off
+            displayMenu.addItem(item)
+        }
+        let displayRoot = NSMenuItem(title: "显示屏幕", action: nil, keyEquivalent: "")
+        displayRoot.submenu = displayMenu
+        menu.addItem(displayRoot)
+
+        // Skin submenu
+        let skinMenu = NSMenu()
+        for skin in IslandSkin.allCases {
+            let item = NSMenuItem(title: skin.displayName, action: #selector(selectSkin(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = skin.rawValue
+            item.state = viewModel.settings.skin == skin ? .on : .off
+            skinMenu.addItem(item)
+        }
+        let skinRoot = NSMenuItem(title: "切换皮肤", action: nil, keyEquivalent: "")
+        skinRoot.submenu = skinMenu
+        menu.addItem(skinRoot)
+
+        // Form submenu
+        let formMenu = NSMenu()
+        for form in IslandForm.allCases {
+            let item = NSMenuItem(title: form.displayName, action: #selector(selectForm(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = form.rawValue
+            item.state = viewModel.settings.form == form ? .on : .off
+            formMenu.addItem(item)
+        }
+        let formRoot = NSMenuItem(title: "切换形态", action: nil, keyEquivalent: "")
+        formRoot.submenu = formMenu
+        menu.addItem(formRoot)
+
+        menu.addItem(.separator())
+
+        let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        let quitItem = NSMenuItem(title: "退出岛仔", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+    }
+
+    @objc private func toggleIsland() {
+        viewModel.toggleExpand()
+    }
+
+    @objc private func togglePin() {
+        viewModel.isPinnedOpen.toggle()
+        if viewModel.isPinnedOpen {
+            viewModel.expand()
+        }
+        rebuildStatusMenu()
+    }
+
+    @objc private func selectDisplay(_ sender: NSMenuItem) {
+        if let name = sender.representedObject as? String {
+            viewModel.settings.displayName = name
+        }
+    }
+
+    @objc private func selectSkin(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let skin = IslandSkin(rawValue: raw) {
+            viewModel.settings.skin = skin
+        }
+    }
+
+    @objc private func selectForm(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let form = IslandForm(rawValue: raw) {
+            viewModel.settings.form = form
+        }
+    }
+
+    @objc public func openSettingsWindow() {
+        if settingsWindow == nil {
+            let contentView = SettingsView(vm: viewModel)
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 620, height: 460),
+                styleMask: [.titled, .closable, .miniaturizable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = "岛仔设置"
+            window.center()
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: contentView)
+            settingsWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
+    }
+}

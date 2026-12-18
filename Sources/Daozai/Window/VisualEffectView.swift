@@ -1,0 +1,156 @@
+import SwiftUI
+import AppKit
+import DaozaiCore
+
+public struct NativeVisualEffectView: NSViewRepresentable {
+    public let material: NSVisualEffectView.Material
+    public let blendingMode: NSVisualEffectView.BlendingMode
+    public let appearanceName: NSAppearance.Name?
+
+    public init(
+        material: NSVisualEffectView.Material,
+        blendingMode: NSVisualEffectView.BlendingMode = .behindWindow,
+        appearanceName: NSAppearance.Name? = nil
+    ) {
+        self.material = material
+        self.blendingMode = blendingMode
+        self.appearanceName = appearanceName
+    }
+
+    public func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.state = .active
+        view.isEmphasized = true
+        updateNSView(view, context: context)
+        return view
+    }
+
+    public func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+        nsView.blendingMode = blendingMode
+        nsView.state = .active
+        if let appearanceName {
+            nsView.appearance = NSAppearance(named: appearanceName)
+        } else {
+            nsView.appearance = nil
+        }
+    }
+}
+
+public struct IslandSkinBackground: View {
+    public let skin: IslandSkin
+    public let form: IslandForm
+    public let isExpanded: Bool
+    public let isMinimal: Bool
+    public let cloudTint: Color
+    public let normalizedCursor: CGPoint // 0..1 inside island
+
+    public init(
+        skin: IslandSkin,
+        form: IslandForm,
+        isExpanded: Bool,
+        isMinimal: Bool,
+        cloudTint: Color,
+        normalizedCursor: CGPoint
+    ) {
+        self.skin = skin
+        self.form = form
+        self.isExpanded = isExpanded
+        self.isMinimal = isMinimal
+        self.cloudTint = cloudTint
+        self.normalizedCursor = normalizedCursor
+    }
+
+    public var body: some View {
+        let shape = AnyIslandShape(form: form, isExpanded: isExpanded, isMinimal: isMinimal)
+        let palette = SkinPalette(skin: skin)
+
+        ZStack {
+            switch skin {
+            case .classicBlack:
+                Color.black
+
+            case .cream:
+                LinearGradient(
+                    colors: [
+                        Color(red: 252/255, green: 248/255, blue: 241/255),
+                        Color(red: 246/255, green: 240/255, blue: 229/255)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+
+            case .frostedLight:
+                ZStack {
+                    NativeVisualEffectView(
+                        material: .hudWindow,
+                        blendingMode: .behindWindow,
+                        appearanceName: .aqua
+                    )
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.62), Color.white.opacity(0.36)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+
+            case .frostedDark:
+                ZStack {
+                    NativeVisualEffectView(
+                        material: .hudWindow,
+                        blendingMode: .behindWindow,
+                        appearanceName: .darkAqua
+                    )
+                    LinearGradient(
+                        colors: [Color.black.opacity(0.55), Color.black.opacity(0.38)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+
+            case .floatingCloud:
+                ZStack {
+                    NativeVisualEffectView(
+                        material: .hudWindow,
+                        blendingMode: .behindWindow,
+                        appearanceName: .darkAqua
+                    )
+                    Color.black.opacity(0.42)
+                    RadialGradient(
+                        colors: [
+                            cloudTint.opacity(0.46),
+                            cloudTint.opacity(0.18),
+                            Color.clear
+                        ],
+                        center: UnitPoint(
+                            x: max(0.1, min(0.9, normalizedCursor.x)),
+                            y: max(0.1, min(0.9, normalizedCursor.y))
+                        ),
+                        startRadius: 12,
+                        endRadius: isExpanded ? 260 : 120
+                    )
+                    RadialGradient(
+                        colors: [
+                            DaozaiColors.cyan.opacity(0.18),
+                            Color.clear
+                        ],
+                        center: .topTrailing,
+                        startRadius: 8,
+                        endRadius: 200
+                    )
+                }
+            }
+        }
+        .clipShape(shape)
+        .overlay(
+            shape
+                .stroke(palette.strokeBorder, lineWidth: skin == .classicBlack ? 0.6 : 1.0)
+        )
+        .shadow(
+            color: Color.black.opacity(isExpanded ? 0.34 : (form == .capsule ? 0.25 : 0.16)),
+            radius: isExpanded ? 18 : 8,
+            x: 0,
+            y: isExpanded ? 8 : 3
+        )
+    }
+}

@@ -1,0 +1,35 @@
+Daozai for macOS — Open Source Attribution & Notice
+===================================================
+
+1. Original Project Tribute
+---------------------------
+This repository is an independent, community-built native macOS reimplementation
+(Swift / SwiftUI / AppKit) inspired by and paying tribute to the open-source
+Windows project **岛仔 · Daozai**:
+
+  - Repository: https://github.com/Renly1994/xiaotang-daozai
+  - Copyright:  Copyright (c) 2026 小唐的Token and Daozai contributors
+  - License:    MIT License
+
+Specifically, the visual design language, flared-shoulder notch geometry
+(`(1 - t)^2.4`), color palette, five-skin system, expressive mascot state
+machine (`PetEngine`), and overall desktop-island workflow draw direct
+inspiration from and adapt concepts from `Renly1994/xiaotang-daozai`.
+
+The "悬浮云" (Floating Cloud) skin concept in the original Daozai project was
+created by 啵 (@hanhb123).
+
+2. Non-Affiliation Notice
+-------------------------
+This project is NOT an official release of, nor affiliated with or endorsed by,
+the original `xiaotang-daozai` project or its authors. MIT licensing does not
+grant rights to third-party trademarks or brand logos. All UI icons in this
+macOS app use Apple SF Symbols or procedural SwiftUI vector drawings.
+
+3. External Open Data Services
+------------------------------
+When enabled by the user, the app queries public open services directly from
+the local device without any self-hosted backend:
+  - Open-Meteo (https://open-meteo.com/) — weather forecasts & geocoding
+  - ipwho.is / FreeIPAPI — approximate city lookup when city is left blank
+  - LRCLIB (https://lrclib.net/) & NetEase Music public lyric API — synced lyrics

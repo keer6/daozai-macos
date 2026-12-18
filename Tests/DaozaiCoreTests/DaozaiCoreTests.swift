@@ -1,0 +1,142 @@
+import Foundation
+import Testing
+@testable import DaozaiCore
+
+@Suite("DaozaiCore Tests")
+struct DaozaiCoreTests {
+
+    @Test("Synced LRC parser handles offsets and multi-timestamp lines")
+    func lrcParserSyncedAndMultiTimestamp() {
+        let raw = """
+        [ti:Demo Song]
+        [offset:500]
+        [00:05.00]第一句歌词
+        [00:10.50][00:20.50]重复副歌
+        [00:15.00]间奏之后
+        """
+        let parsed = LyricsParser.parseLRC(raw)
+        #expect(parsed.isSynced)
+        #expect(parsed.lines.count == 4)
+        #expect(parsed.lines[0].text == "第一句歌词")
+        #expect(abs(parsed.lines[0].time - 4.5) < 0.01)
+        #expect(parsed.lines[1].text == "重复副歌")
+        #expect(abs(parsed.lines[1].time - 10.0) < 0.01)
+        #expect(parsed.lines[2].text == "间奏之后")
+        #expect(parsed.lines[3].text == "重复副歌")
+        #expect(abs(parsed.lines[3].time - 20.0) < 0.01)
+
+        #expect(parsed.activeIndex(at: 2.0) == nil)
+        #expect(parsed.activeIndex(at: 5.0) == 0)
+        #expect(parsed.activeIndex(at: 11.0) == 1)
+        #expect(parsed.activeIndex(at: 22.0) == 3)
+    }
+
+    @Test("Plain lyrics fallback works when timestamps are absent")
+    func lrcParserPlainFallback() {
+        let parsed = LyricsParser.parseLRC("第一行\n第二行")
+        #expect(!parsed.isSynced)
+        #expect(parsed.lines.count == 2)
+        #expect(parsed.activeIndex(at: 5.0) == 0)
+    }
+
+    @Test("OTP detector extracts verification codes and ignores years")
+    func otpDetectorExtractsCodes() {
+        #expect(OTPDetector.extractCode(from: "【岛仔】您的验证码为 482913，5分钟内有效。") == "482913")
+        #expect(OTPDetector.extractCode(from: "Your login verification code is 904122") == "904122")
+        #expect(OTPDetector.extractCode(from: "639201") == "639201")
+        #expect(OTPDetector.extractCode(from: "2026年 验证码：8841") == "8841")
+        #expect(OTPDetector.extractCode(from: "今天天气不错，下午三点开会") == nil)
+    }
+
+    @Test("Repeating todos reset on scheduled next days")
+    func todoRepeatResetOnNextDay() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        let day1 = cal.date(from: DateComponents(year: 2026, month: 12, day: 18))! // Friday
+        let day2 = cal.date(from: DateComponents(year: 2026, month: 12, day: 19))! // Saturday
+        let day3 = cal.date(from: DateComponents(year: 2026, month: 12, day: 21))! // Monday
+
+        var dailyTodo = TodoItem(
+            title: "每日打卡",
+            completed: true,
+            repeatRule: .daily,
+            lastCompletedDayKey: TodoItem.dayKey(for: day1, calendar: cal)
+        )
+        dailyTodo.resetIfNeeded(for: day1, calendar: cal)
+        #expect(dailyTodo.completed)
+        dailyTodo.resetIfNeeded(for: day2, calendar: cal)
+        #expect(!dailyTodo.completed)
+
+        var weekdayTodo = TodoItem(
+            title: "站会",
+            completed: true,
+            repeatRule: .weekdays,
+            lastCompletedDayKey: TodoItem.dayKey(for: day1, calendar: cal)
+        )
+        weekdayTodo.resetIfNeeded(for: day2, calendar: cal) // Saturday stays completed
+        #expect(weekdayTodo.completed)
+        weekdayTodo.resetIfNeeded(for: day3, calendar: cal) // Monday resets
+        #expect(!weekdayTodo.completed)
+    }
+
+    @Test("Water tracker drink, undo, and daily reset")
+    func waterStateDrinkUndoAndReset() {
+        var water = WaterState(dayKey: "2026-12-18")
+        let today = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 18))!
+        let tomorrow = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 19))!
+
+        water.drink(ml: 250, now: today)
+        water.drink(ml: 300, now: today)
+        #expect(water.consumedML == 550)
+
+        water.undoLast()
+        #expect(water.consumedML == 250)
+
+        water.resetIfNewDay(now: tomorrow)
+        #expect(water.consumedML == 0)
+        #expect(water.historyML.isEmpty)
+    }
+
+    @Test("Chinese Lunar Calendar detects Spring Festival")
+    func lunarCalendarRecognizesSpringFestival() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        let cny = cal.date(from: DateComponents(year: 2026, month: 2, day: 17, hour: 12))!
+        let info = LunarCalendar.info(for: cny)
+        #expect(info.month == 1)
+        #expect(info.day == 1)
+        #expect(info.festival == "春节")
+        #expect(info.shortLabel == "春节")
+    }
+
+    @Test("Pet engine clamps gaze and selects environment props properly")
+    func petEngineGazeAndProps() {
+        let gaze = PetEngine.pointerGaze(dx: 9000, dy: -3000)
+        #expect(gaze.0 <= 4.5)
+        #expect(gaze.1 >= -2.5)
+
+        var pet = PetEngine()
+        pet.updateEnvironment(lowBattery: false, cpuUsage: 20, hour: 14)
+        pet.state = .awake
+        #expect(pet.activeProp == nil)
+
+        pet.updateEnvironment(lowBattery: false, cpuUsage: 90, hour: 14)
+        #expect(pet.activeProp == .fan)
+
+        pet.state = .sleeping
+        pet.updateEnvironment(lowBattery: false, cpuUsage: 10, hour: 23)
+        #expect(pet.activeProp == .blanket)
+
+        pet.state = .worried
+        pet.updateEnvironment(lowBattery: true, cpuUsage: 10, hour: 14)
+        #expect(pet.activeProp == .battery)
+    }
+
+    @Test("Weather WMO code mapping")
+    func weatherWMOCodeMapping() {
+        #expect(WeatherConditionKind.from(wmoCode: 0, isDay: true) == .clearDay)
+        #expect(WeatherConditionKind.from(wmoCode: 0, isDay: false) == .clearNight)
+        #expect(WeatherConditionKind.describe(wmoCode: 61) == "小雨")
+        #expect(WeatherConditionKind.describe(wmoCode: 95) == "雷阵雨")
+    }
+}

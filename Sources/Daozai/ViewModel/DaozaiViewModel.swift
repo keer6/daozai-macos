@@ -1,0 +1,875 @@
+import Foundation
+import SwiftUI
+import AppKit
+import Combine
+@preconcurrency import UserNotifications
+import DaozaiCore
+
+@MainActor
+public final class DaozaiViewModel: ObservableObject {
+    // MARK: - Settings & Window State
+    @Published public var settings: AppSettings {
+        didSet {
+            DaozaiStorage.save(settings, to: "settings.json")
+            if !settings.enabledPages.contains(currentPage), let first = settings.enabledPages.first {
+                currentPage = first
+            }
+            if settings.clipboardEnabled {
+                clipboardService.start()
+            } else {
+                clipboardService.stop()
+            }
+            onSettingsChanged?()
+        }
+    }
+
+    @Published public var isExpanded: Bool = false
+    @Published public var isHoveringIsland: Bool = false
+    @Published public var isPinnedOpen: Bool = false
+    @Published public var isEditingInput: Bool = false {
+        didSet {
+            onKeyFocusChanged?(isEditingInput)
+        }
+    }
+    @Published public var currentPage: IslandPage = .music
+    @Published public var hasHardwareNotch: Bool = false
+    @Published public var hardwareNotchWidth: CGFloat = 0
+    @Published public var hardwareNotchHeight: CGFloat = 0
+    @Published public var menuBarHeight: CGFloat = 28
+
+    // MARK: - Clock & Date
+    @Published public var clockText: String = "09:41"
+    @Published public var dateHeaderText: String = ""
+    @Published public var lunarShortText: String = ""
+
+    // MARK: - Pet & Ambient Skin
+    @Published public var petEngine: PetEngine = PetEngine()
+    @Published public var animationTime: Double = 0
+    @Published public var normalizedCursor: CGPoint = CGPoint(x: 0.5, y: 0.5)
+    @Published public var cloudTint: Color = DaozaiColors.purple
+
+    // MARK: - Toast HUD
+    @Published public var activeToast: IslandToast? = nil
+    private var toastDismissTask: Task<Void, Never>?
+
+    // MARK: - Media & Lyrics
+    @Published public var nowPlaying: NowPlayingTrack = NowPlayingTrack()
+    @Published public var lyrics: ParsedLyrics = ParsedLyrics()
+    @Published public var lyricsLoading: Bool = false
+    @Published public var systemVolume: Double = 0.5
+    @Published public var systemMuted: Bool = false
+    private var lastFetchedLyricsKey: String = ""
+    private var lastArtworkKey: String = ""
+
+    // MARK: - Pomodoro Focus
+    @Published public var pomodoroRunning: Bool = false
+    @Published public var pomodoroIsBreak: Bool = false
+    @Published public var pomodoroRemainingSeconds: Int = 25 * 60
+    @Published public var pomodoroCompletedCount: Int = 0
+
+    // MARK: - Health (Water & Stand)
+    @Published public var water: WaterState
+    @Published public var healthSubTab: Int = 0 // 0 = water, 1 = stand
+    @Published public var standSecondsElapsed: Int = 0
+
+    // MARK: - Shelf & Clipboard
+    @Published public var shelfItems: [ShelfItem] = []
+    @Published public var clipboardEntries: [ClipboardEntry] = []
+    @Published public var shelfSubTab: Int = 0 // 0 = shelf, 1 = clipboard
+
+    // MARK: - Todos
+    @Published public var todos: [TodoItem] = []
+
+    // MARK: - Calendar
+    @Published public var calendarMonth: Date = Date()
+    @Published public var selectedCalendarDay: Date = Date()
+    @Published public var calendarEvents: [CalendarEventItem] = []
+    @Published public var calendarAuthorized: Bool = false
+
+    // MARK: - Weather
+    @Published public var weather: WeatherSnapshot? = nil
+    @Published public var weatherLoading: Bool = false
+    @Published public var weatherError: String? = nil
+
+    // MARK: - Performance & Telemetry
+    @Published public var performance: PerformanceSnapshot = PerformanceSnapshot()
+    @Published public var cpuHistory: [Double] = Array(repeating: 0, count: 32)
+    @Published public var memHistory: [Double] = Array(repeating: 0, count: 32)
+    @Published public var netDownHistory: [Double] = Array(repeating: 0, count: 32)
+    @Published public var diskHistory: [Double] = Array(repeating: 0, count: 32)
+    @Published public var batteryPercent: Int? = nil
+    @Published public var isCharging: Bool = false
+
+    // MARK: - Wireless / Bluetooth
+    @Published public var bluetoothDevices: [BluetoothDeviceInfo] = []
+    @Published public var bluetoothScanning: Bool = false
+
+    // MARK: - Services
+    private let mediaService = MediaService()
+    private let weatherService = WeatherService()
+    private let calendarService = CalendarService()
+    private let performanceService = PerformanceService()
+    private let bluetoothService = BluetoothService()
+    private let clipboardService = ClipboardService()
+    private let systemMonitor = SystemEventMonitor()
+
+    // MARK: - Callbacks
+    public var onSettingsChanged: (() -> Void)?
+    public var onKeyFocusChanged: ((Bool) -> Void)?
+    public var onOpenSettings: (() -> Void)?
+
+    // MARK: - Internal Timers & Gaze
+    private var frameTimer: Timer?
+    private var secondTimer: Timer?
+    private var mediaTimer: Timer?
+    private var weatherTimer: Timer?
+    private var bluetoothTimer: Timer?
+    private var lastFrameDate: Date = Date()
+    private var targetGaze: (Double, Double) = (0, 0)
+    private var lastWaterReminderAt: Date = Date()
+    private var lastStandReminderAt: Date = Date()
+
+    public init() {
+        let loadedSettings = DaozaiStorage.load(AppSettings.self, from: "settings.json") ?? AppSettings()
+        self.settings = loadedSettings
+        self.currentPage = loadedSettings.enabledPages.first ?? .music
+        self.pomodoroRemainingSeconds = loadedSettings.focusMinutes * 60
+
+        var loadedWater = DaozaiStorage.load(WaterState.self, from: "water.json") ?? WaterState()
+        loadedWater.resetIfNewDay()
+        self.water = loadedWater
+
+        self.shelfItems = DaozaiStorage.load([ShelfItem].self, from: "shelf.json") ?? []
+        var loadedTodos = DaozaiStorage.load([TodoItem].self, from: "todos.json") ?? [
+            TodoItem(title: "体验岛仔 macOS 原生灵动岛", repeatRule: .none),
+            TodoItem(title: "每小时喝一口水", repeatRule: .daily)
+        ]
+        let now = Date()
+        for idx in loadedTodos.indices {
+            loadedTodos[idx].resetIfNeeded(for: now)
+        }
+        self.todos = loadedTodos
+
+        self.weather = weatherService.loadCached()
+        self.clipboardEntries = clipboardService.entries
+        self.calendarAuthorized = calendarService.authorizationGranted
+        self.systemVolume = systemMonitor.volume
+        self.systemMuted = systemMonitor.isMuted
+        self.batteryPercent = systemMonitor.batteryPercent
+        self.isCharging = systemMonitor.isCharging
+
+        updateClockStrings()
+        refreshCalendarEvents()
+        bindServices()
+        startTimers()
+        requestInitialData()
+    }
+
+    // MARK: - Computed Layout Metrics
+
+    public var currentVisualSize: CGSize {
+        let notchActive = hasHardwareNotch && settings.form == .notch
+        let notchH = max(32, hardwareNotchHeight)
+
+        if isExpanded {
+            let base = currentPage.expandedSize
+            let notchFlarePad: CGFloat = settings.form == .notch ? 36 : 0
+            let extraH: CGFloat = notchActive ? max(0, notchH - 22) : 0
+            return CGSize(width: base.width + notchFlarePad, height: base.height + extraH)
+        }
+
+        if settings.minimalMode && activeToast == nil {
+            if notchActive {
+                return CGSize(width: hardwareNotchWidth + 24, height: notchH)
+            }
+            return CGSize(width: settings.form == .notch ? 92 : 68, height: 14)
+        }
+
+        if activeToast != nil {
+            if notchActive {
+                return CGSize(width: max(hardwareNotchWidth + 110, 310), height: notchH + 30)
+            }
+            return CGSize(width: settings.form == .notch ? 290 : 262, height: 32)
+        }
+
+        if shouldShowCollapsedLyrics {
+            if notchActive {
+                return CGSize(width: max(hardwareNotchWidth + 130, 336), height: notchH + 28)
+            }
+            return CGSize(width: settings.form == .notch ? 324 : 294, height: 30)
+        }
+
+        if notchActive {
+            // Left wing + hardware notch gap + right wing (always extends visibly outside the physical camera notch!)
+            var leftWing: CGFloat = 22
+            if settings.showPet { leftWing += 44 }
+            if pomodoroRunning { leftWing += 48 }
+            if settings.showResidentWeather && weather != nil { leftWing += 48 }
+
+            var rightWing: CGFloat = 58 // clock
+            if settings.showResidentLunar { rightWing += 40 }
+            if settings.showResidentPerformance { rightWing += 56 }
+            if nowPlaying.isPlaying { rightWing += 24 }
+            rightWing += 18
+
+            let symmetricWing = max(leftWing, rightWing, 68)
+            return CGSize(width: hardwareNotchWidth + symmetricWing * 2 + 24, height: notchH)
+        }
+
+        // Non-notched display or capsule mode
+        var width: CGFloat = 148
+        if settings.showPet { width += 42 }
+        if settings.showResidentLunar { width += 44 }
+        if pomodoroRunning { width += 52 }
+        if settings.showResidentWeather && weather != nil { width += 50 }
+        if settings.showResidentPerformance { width += 62 }
+        if nowPlaying.isPlaying { width += 24 }
+        if settings.form == .notch { width += 18 }
+        return CGSize(width: min(440, max(136, width)), height: 30)
+    }
+
+    public var shouldShowCollapsedLyrics: Bool {
+        !isExpanded
+            && settings.showIslandLyrics
+            && nowPlaying.isPlaying
+            && currentLyricText != nil
+    }
+
+    public var currentLyricIndex: Int? {
+        guard nowPlaying.hasTrack, !lyrics.lines.isEmpty else { return nil }
+        let pos = nowPlaying.estimatedPosition(at: Date())
+        return lyrics.activeIndex(at: pos, offset: settings.lyricsOffsetSeconds)
+    }
+
+    public var currentLyricText: String? {
+        guard let idx = currentLyricIndex, lyrics.lines.indices.contains(idx) else { return nil }
+        return lyrics.lines[idx].text
+    }
+
+    public var pomodoroTotalSeconds: Int {
+        max(60, (pomodoroIsBreak ? settings.breakMinutes : settings.focusMinutes) * 60)
+    }
+
+    public var pomodoroProgress: Double {
+        let total = Double(pomodoroTotalSeconds)
+        return max(0, min(1, 1.0 - Double(pomodoroRemainingSeconds) / total))
+    }
+
+    public var pomodoroFormatted: String {
+        let mins = pomodoroRemainingSeconds / 60
+        let secs = pomodoroRemainingSeconds % 60
+        return String(format: "%02d:%02d", mins, secs)
+    }
+
+    public var enabledPages: [IslandPage] {
+        settings.enabledPages.isEmpty ? [.music] : settings.enabledPages
+    }
+
+    // MARK: - Island Navigation & Expand/Collapse
+
+    public func expand() {
+        guard !isExpanded else { return }
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.74)) {
+            isExpanded = true
+        }
+    }
+
+    public func collapse() {
+        guard isExpanded else { return }
+        isEditingInput = false
+        withAnimation(.spring(response: 0.24, dampingFraction: 0.94)) {
+            isExpanded = false
+        }
+    }
+
+    public func toggleExpand() {
+        if isExpanded {
+            isPinnedOpen = false
+            collapse()
+        } else {
+            expand()
+        }
+    }
+
+    public func selectPage(_ page: IslandPage) {
+        guard enabledPages.contains(page) else { return }
+        withAnimation(.spring(response: 0.30, dampingFraction: 0.80)) {
+            currentPage = page
+        }
+    }
+
+    public func nextPage() {
+        let pages = enabledPages
+        guard let idx = pages.firstIndex(of: currentPage), pages.count > 1 else { return }
+        selectPage(pages[(idx + 1) % pages.count])
+    }
+
+    public func previousPage() {
+        let pages = enabledPages
+        guard let idx = pages.firstIndex(of: currentPage), pages.count > 1 else { return }
+        selectPage(pages[(idx - 1 + pages.count) % pages.count])
+    }
+
+    public func updatePointer(localPoint: CGPoint, canvasWidth: CGFloat) {
+        let centerX = canvasWidth / 2.0
+        let dx = Double(localPoint.x - centerX)
+        let dy = Double(localPoint.y - 16.0)
+        targetGaze = PetEngine.pointerGaze(dx: dx, dy: dy)
+
+        let size = currentVisualSize
+        let nx = (localPoint.x - (centerX - size.width / 2)) / max(1, size.width)
+        let ny = localPoint.y / max(1, size.height)
+        if nx >= -0.2 && nx <= 1.2 && ny >= -0.2 && ny <= 1.2 {
+            normalizedCursor = CGPoint(x: max(0, min(1, nx)), y: max(0, min(1, ny)))
+        }
+    }
+
+    // MARK: - Toast HUD
+
+    public func showToast(_ toast: IslandToast) {
+        toastDismissTask?.cancel()
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
+            activeToast = toast
+        }
+        toastDismissTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(toast.duration))
+            guard !Task.isCancelled else { return }
+            await MainActor.run {
+                withAnimation(.spring(response: 0.26, dampingFraction: 0.90)) {
+                    if self?.activeToast?.id == toast.id {
+                        self?.activeToast = nil
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - Media Actions
+
+    public func mediaTogglePlayPause() {
+        mediaService.togglePlayPause(sourceApp: nowPlaying.sourceApp)
+        nowPlaying.isPlaying.toggle()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            self?.pollMedia()
+        }
+    }
+
+    public func mediaNext() {
+        mediaService.nextTrack(sourceApp: nowPlaying.sourceApp)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            self?.pollMedia()
+        }
+    }
+
+    public func mediaPrevious() {
+        mediaService.previousTrack(sourceApp: nowPlaying.sourceApp)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+            self?.pollMedia()
+        }
+    }
+
+    public func mediaSeek(to seconds: Double) {
+        nowPlaying.position = seconds
+        nowPlaying.sampledAt = Date()
+        mediaService.seek(sourceApp: nowPlaying.sourceApp, to: seconds)
+    }
+
+    public func setVolume(_ value: Double) {
+        systemVolume = value
+        systemMuted = false
+        SystemEventMonitor.setSystemVolume(value)
+    }
+
+    public func toggleMute() {
+        SystemEventMonitor.toggleMute()
+        let (v, m) = SystemEventMonitor.readSystemVolume()
+        systemVolume = v
+        systemMuted = m
+    }
+
+    // MARK: - Pomodoro Actions
+
+    public func togglePomodoro() {
+        pomodoroRunning.toggle()
+        if pomodoroRunning && pomodoroRemainingSeconds <= 0 {
+            pomodoroRemainingSeconds = pomodoroTotalSeconds
+        }
+    }
+
+    public func resetPomodoro() {
+        pomodoroRunning = false
+        pomodoroRemainingSeconds = pomodoroTotalSeconds
+    }
+
+    public func switchPomodoroMode(isBreak: Bool) {
+        pomodoroIsBreak = isBreak
+        pomodoroRunning = false
+        pomodoroRemainingSeconds = pomodoroTotalSeconds
+    }
+
+    // MARK: - Health Actions
+
+    public func drinkWater() {
+        water.drink(ml: settings.waterCupML)
+        DaozaiStorage.save(water, to: "water.json")
+        lastWaterReminderAt = Date()
+        petEngine.react(.satisfied, duration: 2.6)
+        let pct = Int(round(Double(water.consumedML) / Double(max(1, settings.waterGoalML)) * 100))
+        showToast(IslandToast(
+            icon: "drop.fill",
+            title: "已饮水 +\(settings.waterCupML) ml",
+            detail: "今日进度 \(pct)%",
+            accentHex: "#3EACF8"
+        ))
+    }
+
+    public func undoLastWater() {
+        water.undoLast()
+        DaozaiStorage.save(water, to: "water.json")
+    }
+
+    public func resetStandTimer() {
+        standSecondsElapsed = 0
+        lastStandReminderAt = Date()
+        petEngine.react(.happy, duration: 2.4)
+        showToast(IslandToast(
+            icon: "figure.walk",
+            title: "活动一下",
+            detail: "久坐计时已重置",
+            accentHex: "#46C87D"
+        ))
+    }
+
+    // MARK: - Shelf & Clipboard Actions
+
+    public func addShelfFiles(_ urls: [URL]) {
+        var added = 0
+        for url in urls {
+            let path = url.path
+            guard !shelfItems.contains(where: { $0.path == path }) else { continue }
+            shelfItems.insert(ShelfItem(path: path), at: 0)
+            added += 1
+        }
+        if added > 0 {
+            DaozaiStorage.save(shelfItems, to: "shelf.json")
+            petEngine.react(.happy, duration: 2.0)
+        }
+    }
+
+    public func pickShelfFiles() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "放入置物架"
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK {
+            addShelfFiles(panel.urls)
+        }
+    }
+
+    public func openShelfItem(_ item: ShelfItem) {
+        NSWorkspace.shared.open(item.url)
+    }
+
+    public func revealShelfItem(_ item: ShelfItem) {
+        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+    }
+
+    public func removeShelfItem(_ item: ShelfItem) {
+        shelfItems.removeAll { $0.id == item.id }
+        DaozaiStorage.save(shelfItems, to: "shelf.json")
+    }
+
+    public func clearShelf() {
+        shelfItems.removeAll()
+        DaozaiStorage.save(shelfItems, to: "shelf.json")
+    }
+
+    public func copyClipboardEntry(_ entry: ClipboardEntry) {
+        clipboardService.copyToPasteboard(entry.text)
+        showToast(IslandToast(
+            icon: "doc.on.clipboard.fill",
+            title: "已重新复制",
+            detail: String(entry.text.prefix(18)),
+            accentHex: "#A288FF",
+            duration: 1.8
+        ))
+    }
+
+    public func togglePinClipboard(_ entry: ClipboardEntry) {
+        clipboardService.togglePin(entry.id)
+    }
+
+    public func removeClipboardEntry(_ entry: ClipboardEntry) {
+        clipboardService.remove(entry.id)
+    }
+
+    public func clearUnpinnedClipboard() {
+        clipboardService.clearUnpinned()
+    }
+
+    // MARK: - Todo Actions
+
+    public func addTodo(title: String, repeatRule: TodoRepeat, weekdays: [Int] = []) {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        todos.insert(TodoItem(title: trimmed, repeatRule: repeatRule, repeatWeekdays: weekdays), at: 0)
+        DaozaiStorage.save(todos, to: "todos.json")
+    }
+
+    public func toggleTodo(_ item: TodoItem) {
+        guard let idx = todos.firstIndex(where: { $0.id == item.id }) else { return }
+        todos[idx].completed.toggle()
+        if todos[idx].completed {
+            todos[idx].lastCompletedDayKey = TodoItem.dayKey(for: Date())
+            petEngine.react(.happy, duration: 2.2)
+        }
+        DaozaiStorage.save(todos, to: "todos.json")
+    }
+
+    public func removeTodo(_ item: TodoItem) {
+        todos.removeAll { $0.id == item.id }
+        DaozaiStorage.save(todos, to: "todos.json")
+    }
+
+    // MARK: - Calendar Actions
+
+    public func requestCalendarPermission() {
+        Task {
+            let granted = await calendarService.requestSystemCalendarAccess()
+            self.calendarAuthorized = granted
+            self.refreshCalendarEvents()
+        }
+    }
+
+    public func refreshCalendarEvents() {
+        calendarEvents = calendarService.events(inMonth: calendarMonth)
+    }
+
+    public func addLocalCalendarEvent(title: String, startDate: Date, isAllDay: Bool = false) {
+        calendarService.addLocalEvent(title: title, startDate: startDate, isAllDay: isAllDay)
+        refreshCalendarEvents()
+        petEngine.react(.happy, duration: 2.0)
+    }
+
+    public func deleteLocalCalendarEvent(_ item: CalendarEventItem) {
+        calendarService.deleteLocalEvent(eventItemID: item.id)
+        refreshCalendarEvents()
+    }
+
+    public func shiftCalendarMonth(by delta: Int) {
+        if let next = Calendar.current.date(byAdding: .month, value: delta, to: calendarMonth) {
+            calendarMonth = next
+            refreshCalendarEvents()
+        }
+    }
+
+    // MARK: - Weather Actions
+
+    public func refreshWeather() {
+        guard !weatherLoading else { return }
+        weatherLoading = true
+        weatherError = nil
+        let query = settings.weatherCity
+        Task {
+            let result = await weatherService.fetchWeather(cityQuery: query)
+            self.weatherLoading = false
+            switch result {
+            case .success(let snap):
+                self.weather = snap
+                self.weatherError = nil
+            case .failure(let err):
+                self.weatherError = err.localizedDescription
+            }
+        }
+    }
+
+    // MARK: - Bluetooth Actions
+
+    public func refreshBluetooth() {
+        guard !bluetoothScanning else { return }
+        bluetoothScanning = true
+        bluetoothService.scanDevices { [weak self] devices in
+            Task { @MainActor in
+                self?.bluetoothDevices = devices
+                self?.bluetoothScanning = false
+            }
+        }
+    }
+
+    // MARK: - Internal Wiring & Loops
+
+    private func bindServices() {
+        clipboardService.onEntriesChanged = { [weak self] items in
+            self?.clipboardEntries = items
+        }
+        clipboardService.onVerificationCodeDetected = { [weak self] code in
+            self?.showToast(IslandToast(
+                icon: "key.fill",
+                title: "已识别验证码",
+                detail: code,
+                accentHex: "#30D158",
+                duration: 3.5
+            ))
+        }
+        if settings.clipboardEnabled {
+            clipboardService.start()
+        }
+
+        systemMonitor.onVolumeChanged = { [weak self] vol, muted in
+            guard let self else { return }
+            self.systemVolume = vol
+            self.systemMuted = muted
+            let pct = Int(round(vol * 100))
+            self.showToast(IslandToast(
+                icon: muted ? "speaker.slash.fill" : (pct > 50 ? "speaker.wave.3.fill" : "speaker.wave.1.fill"),
+                title: muted ? "已静音" : "系统音量",
+                detail: muted ? "静音" : "\(pct)%",
+                progress: muted ? 0 : vol,
+                accentHex: "#3EACF8",
+                duration: 1.8
+            ))
+        }
+        systemMonitor.onCapsLockChanged = { [weak self] on in
+            self?.showToast(IslandToast(
+                icon: on ? "capslock.fill" : "capslock",
+                title: "大写锁定",
+                detail: on ? "已开启" : "已关闭",
+                accentHex: on ? "#FFC43D" : "#8E8E99",
+                duration: 1.8
+            ))
+        }
+        systemMonitor.onNetworkChanged = { [weak self] connected, kind in
+            self?.showToast(IslandToast(
+                icon: connected ? "wifi" : "wifi.slash",
+                title: connected ? "\(kind) 已连接" : "网络已断开",
+                detail: connected ? "在线" : "请检查网络",
+                accentHex: connected ? "#30D158" : "#FD685C",
+                duration: 2.5
+            ))
+        }
+        systemMonitor.onBatteryChanged = { [weak self] pct, charging, changed in
+            guard let self else { return }
+            self.batteryPercent = pct
+            self.isCharging = charging
+            if changed, let pct {
+                self.showToast(IslandToast(
+                    icon: charging ? "bolt.fill" : "battery.50",
+                    title: charging ? "开始充电" : "使用电池",
+                    detail: "\(pct)%",
+                    accentHex: charging ? "#30D158" : "#FFC43D",
+                    duration: 2.2
+                ))
+            }
+        }
+        systemMonitor.start()
+    }
+
+    private func startTimers() {
+        // 24 FPS lightweight pet & waveform tick
+        frameTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 24.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.stepAnimation()
+            }
+        }
+
+        // 1s clock, pomodoro, performance, health reminder tick
+        secondTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.stepSecond()
+            }
+        }
+
+        // 2s media poller
+        mediaTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.pollMedia()
+            }
+        }
+
+        // 15min weather refresh
+        weatherTimer = Timer.scheduledTimer(withTimeInterval: 900.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshWeather()
+            }
+        }
+
+        // 25s bluetooth battery refresh
+        bluetoothTimer = Timer.scheduledTimer(withTimeInterval: 25.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshBluetooth()
+            }
+        }
+    }
+
+    private func requestInitialData() {
+        pollMedia()
+        refreshWeather()
+        refreshBluetooth()
+        if !calendarAuthorized {
+            // Delay slightly so panel appears cleanly before macOS permission sheet if needed
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+                self?.requestCalendarPermission()
+            }
+        }
+    }
+
+    private func stepAnimation() {
+        let now = Date()
+        let dt = min(0.1, max(0.001, now.timeIntervalSince(lastFrameDate)))
+        lastFrameDate = now
+        animationTime += dt
+
+        let idle = SystemEventMonitor.systemIdleSeconds()
+        let hour = Calendar.current.component(.hour, from: now)
+        let lowBattery = (batteryPercent ?? 100) <= 15 && !isCharging
+        petEngine.updateEnvironment(lowBattery: lowBattery, cpuUsage: performance.cpuUsage, hour: hour)
+
+        let baseState: PetState
+        if nowPlaying.isPlaying {
+            baseState = .music
+        } else if pomodoroRunning && !pomodoroIsBreak {
+            baseState = .focused
+        } else if lowBattery || !systemMonitor.networkConnected {
+            baseState = .worried
+        } else if idle > 240 {
+            baseState = .sleeping
+        } else if idle > 90 {
+            baseState = .dozing
+        } else if isHoveringIsland && !isExpanded {
+            baseState = .curious
+        } else {
+            baseState = .awake
+        }
+
+        petEngine.step(
+            baseState: baseState,
+            time: animationTime,
+            dt: dt,
+            targetGaze: targetGaze,
+            visible: !isExpanded && settings.showPet
+        )
+    }
+
+    private func stepSecond() {
+        updateClockStrings()
+
+        // Daily reset checks
+        let now = Date()
+        water.resetIfNewDay(now: now)
+        for idx in todos.indices {
+            todos[idx].resetIfNeeded(for: now)
+        }
+
+        // Pomodoro countdown
+        if pomodoroRunning {
+            if pomodoroRemainingSeconds > 0 {
+                pomodoroRemainingSeconds -= 1
+            } else {
+                pomodoroRunning = false
+                if !pomodoroIsBreak {
+                    pomodoroCompletedCount += 1
+                    petEngine.react(.happy, duration: 3.2)
+                    sendLocalNotification(title: "番茄专注完成", body: "太棒了！起来休息 \(settings.breakMinutes) 分钟吧。")
+                    showToast(IslandToast(icon: "checkmark.circle.fill", title: "专注完成", detail: "休息一下吧", accentHex: "#30D158", duration: 4.0))
+                    pomodoroIsBreak = true
+                } else {
+                    sendLocalNotification(title: "休息结束", body: "准备好开启下一轮专注了吗？")
+                    showToast(IslandToast(icon: "timer", title: "休息结束", detail: "准备下一轮专注", accentHex: "#FD685C", duration: 3.5))
+                    pomodoroIsBreak = false
+                }
+                pomodoroRemainingSeconds = pomodoroTotalSeconds
+                NSSound(named: "Glass")?.play()
+            }
+        }
+
+        // Water & Stand reminders
+        if settings.waterReminderEnabled,
+           now.timeIntervalSince(lastWaterReminderAt) >= Double(max(15, settings.waterReminderMinutes) * 60),
+           water.consumedML < settings.waterGoalML {
+            lastWaterReminderAt = now
+            showToast(IslandToast(icon: "drop.fill", title: "该喝水啦", detail: "目标 \(settings.waterGoalML) ml", accentHex: "#3EACF8", duration: 4.0))
+            sendLocalNotification(title: "岛仔饮水提醒", body: "记得喝一口水，保持状态！")
+        }
+
+        standSecondsElapsed += 1
+        if settings.standReminderEnabled,
+           now.timeIntervalSince(lastStandReminderAt) >= Double(max(15, settings.standReminderMinutes) * 60) {
+            lastStandReminderAt = now
+            showToast(IslandToast(icon: "figure.stand", title: "该起来活动了", detail: "已经坐了 \(settings.standReminderMinutes) 分钟", accentHex: "#46C87D", duration: 4.0))
+            sendLocalNotification(title: "岛仔久坐提醒", body: "站起来伸个懒腰，远眺一下吧！")
+        }
+
+        // Telemetry sampling (only when performance page visible or resident perf enabled or every 3s for pet fan)
+        let shouldSamplePerf = (isExpanded && currentPage == .performance)
+            || settings.showResidentPerformance
+            || (Int(animationTime) % 3 == 0)
+        if shouldSamplePerf {
+            let snap = performanceService.sample()
+            performance = snap
+            cpuHistory = Array(cpuHistory.dropFirst()) + [snap.cpuUsage]
+            memHistory = Array(memHistory.dropFirst()) + [snap.memoryPercent]
+            netDownHistory = Array(netDownHistory.dropFirst()) + [snap.netDownKBs]
+            diskHistory = Array(diskHistory.dropFirst()) + [snap.diskReadMBs + snap.diskWriteMBs]
+        }
+    }
+
+    private func pollMedia() {
+        mediaService.pollNowPlaying { [weak self] track in
+            Task { @MainActor in
+                guard let self else { return }
+                self.nowPlaying = track
+                if track.hasTrack && track.trackKey != self.lastFetchedLyricsKey {
+                    self.lastFetchedLyricsKey = track.trackKey
+                    self.lyrics = ParsedLyrics()
+                    self.lyricsLoading = true
+                    Task {
+                        let fetched = await self.mediaService.fetchLyrics(for: track)
+                        if self.lastFetchedLyricsKey == track.trackKey {
+                            self.lyrics = fetched
+                            self.lyricsLoading = false
+                        }
+                    }
+                }
+                if track.hasTrack && track.trackKey != self.lastArtworkKey {
+                    self.lastArtworkKey = track.trackKey
+                    if let tint = MediaService.dominantColor(from: track.artworkData) {
+                        withAnimation(.easeInOut(duration: 0.8)) {
+                            self.cloudTint = tint
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func updateClockStrings() {
+        let now = Date()
+        let clockFmt = DateFormatter()
+        clockFmt.dateFormat = settings.use24HourClock ? "HH:mm" : "h:mm"
+        clockText = clockFmt.string(from: now)
+
+        let weekdaySymbols = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+        let cal = Calendar.current
+        let month = cal.component(.month, from: now)
+        let day = cal.component(.day, from: now)
+        let wd = cal.component(.weekday, from: now)
+        dateHeaderText = "\(month)月\(day)日 \(weekdaySymbols[max(0, min(6, wd - 1))])"
+        lunarShortText = LunarCalendar.info(for: now).shortLabel
+    }
+
+    private func sendLocalNotification(title: String, body: String) {
+        guard Bundle.main.bundleIdentifier != nil else { return }
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+            center.add(request)
+        }
+    }
+}
