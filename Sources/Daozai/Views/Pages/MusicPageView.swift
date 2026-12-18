@@ -9,6 +9,7 @@ public struct MusicPageView: View {
     @State private var showVolumeSlider = false
 
     public var body: some View {
+        let _ = vm.animationTime
         let track = vm.nowPlaying
         let pos = track.estimatedPosition(at: Date())
         let dur = max(1, track.duration)

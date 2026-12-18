@@ -27,7 +27,7 @@ public struct CollapsedIslandView: View {
         } else if vm.shouldShowCollapsedLyrics, let line = vm.currentLyricText {
             if isHardwareNotchDocked {
                 VStack(spacing: 0) {
-                    Spacer().frame(height: max(32, vm.hardwareNotchHeight))
+                    notchedWingBar
                     lyricsBar(line: line)
                         .frame(height: 28)
                 }
@@ -262,7 +262,7 @@ public struct CollapsedIslandView: View {
                 .foregroundStyle(palette.primaryText)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                .frame(maxWidth: 230, alignment: .leading)
+                .frame(maxWidth: 275, alignment: .leading)
 
             AudioWaveBars(time: vm.animationTime, color: palette.primaryText.opacity(0.85))
                 .frame(width: 16, height: 11)

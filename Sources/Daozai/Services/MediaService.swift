@@ -89,7 +89,7 @@ public final class MediaService: @unchecked Sendable {
         guard let bin = Self.mediaControlBinaryPath() else { return nil }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: bin)
-        proc.arguments = ["get"]
+        proc.arguments = ["get", "--now"]
         let pipe = Pipe()
         proc.standardOutput = pipe
         proc.standardError = FileHandle.nullDevice
@@ -109,9 +109,25 @@ public final class MediaService: @unchecked Sendable {
 
         let artist = (json["artist"] as? String) ?? ""
         let album = (json["album"] as? String) ?? ""
-        let playing = (json["playing"] as? Bool) ?? ((json["playbackRate"] as? Double ?? 0) > 0)
+        let rate = (json["playbackRate"] as? Double) ?? 1.0
+        let playing = (json["playing"] as? Bool) ?? (rate > 0)
         let duration = (json["duration"] as? Double) ?? 0
-        let elapsed = (json["elapsedTimeNow"] as? Double) ?? (json["elapsedTime"] as? Double) ?? 0
+        let now = Date()
+
+        let elapsed: Double
+        if let nowVal = json["elapsedTimeNow"] as? Double {
+            elapsed = nowVal
+        } else {
+            let baseElapsed = (json["elapsedTime"] as? Double) ?? 0
+            if playing,
+               let tsStr = json["timestamp"] as? String,
+               let tsDate = Self.parseISO8601Date(tsStr) {
+                elapsed = baseElapsed + max(0, now.timeIntervalSince(tsDate)) * max(0.1, rate)
+            } else {
+                elapsed = baseElapsed
+            }
+        }
+        let clampedElapsed = duration > 0 ? min(max(0, elapsed), duration) : max(0, elapsed)
         let bundle = (json["bundleIdentifier"] as? String) ?? "Now Playing"
 
         let key = "\(title.lowercased())|\(artist.lowercased())"
@@ -127,11 +143,20 @@ public final class MediaService: @unchecked Sendable {
             album: album,
             sourceApp: bundle,
             isPlaying: playing,
-            position: elapsed,
+            position: clampedElapsed,
             duration: duration,
-            sampledAt: Date(),
+            sampledAt: now,
             artworkData: artData
         )
+    }
+
+    private static func parseISO8601Date(_ text: String) -> Date? {
+        let withFrac = ISO8601DateFormatter()
+        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = withFrac.date(from: text) { return d }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: text)
     }
 
     private func runTransport(sourceApp: String, musicCmd: String, spotifyCmd: String, keyCode: Int?) {

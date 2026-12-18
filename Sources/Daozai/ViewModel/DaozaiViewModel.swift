@@ -210,9 +210,9 @@ public final class DaozaiViewModel: ObservableObject {
 
         if shouldShowCollapsedLyrics {
             if notchActive {
-                return CGSize(width: max(hardwareNotchWidth + 130, 336), height: notchH + 28)
+                return CGSize(width: max(hardwareNotchWidth + 150, 360), height: notchH + 30)
             }
-            return CGSize(width: settings.form == .notch ? 324 : 294, height: 30)
+            return CGSize(width: settings.form == .notch ? 336 : 304, height: 30)
         }
 
         if notchActive {
@@ -252,18 +252,27 @@ public final class DaozaiViewModel: ObservableObject {
         !isExpanded
             && settings.showIslandLyrics
             && nowPlaying.isPlaying
-            && currentLyricText != nil
+            && nowPlaying.hasTrack
     }
 
     public var currentLyricIndex: Int? {
+        // Touch animationTime so SwiftUI recomputes live lyric line smoothly every frame
+        let _ = animationTime
         guard nowPlaying.hasTrack, !lyrics.lines.isEmpty else { return nil }
         let pos = nowPlaying.estimatedPosition(at: Date())
         return lyrics.activeIndex(at: pos, offset: settings.lyricsOffsetSeconds)
     }
 
     public var currentLyricText: String? {
-        guard let idx = currentLyricIndex, lyrics.lines.indices.contains(idx) else { return nil }
-        return lyrics.lines[idx].text
+        if let idx = currentLyricIndex, lyrics.lines.indices.contains(idx) {
+            return lyrics.lines[idx].text
+        }
+        if nowPlaying.hasTrack {
+            return nowPlaying.artist.isEmpty
+                ? "♪ \(nowPlaying.title)"
+                : "♪ \(nowPlaying.title) - \(nowPlaying.artist)"
+        }
+        return nil
     }
 
     public var pomodoroTotalSeconds: Int {
