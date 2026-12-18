@@ -258,6 +258,14 @@ public struct SettingsView: View {
                     Toggle("常驻显示当前天气", isOn: $vm.settings.showResidentWeather)
                     Toggle("常驻显示 CPU 占用", isOn: $vm.settings.showResidentPerformance)
                     Toggle("播放音乐时显示岛上单行歌词", isOn: $vm.settings.showIslandLyrics)
+                    Toggle("真实音频频谱律动（CoreAudio 实时 FFT，需「系统音频录制」权限）", isOn: $vm.settings.realAudioSpectrumEnabled)
+                    if vm.settings.realAudioSpectrumEnabled {
+                        Text(vm.hasRealAudioSpectrum
+                             ? "● 正在实时采样真实音乐频谱（5 频段 FFT）"
+                             : "○ 等待音频信号或「系统设置 → 隐私与安全性 → 屏幕与系统录音 → 仅系统录音」授权")
+                            .font(.caption)
+                            .foregroundStyle(vm.hasRealAudioSpectrum ? DaozaiColors.green : .secondary)
+                    }
                     Toggle("摄像头 / 麦克风占用指示灯", isOn: $vm.settings.privacyIndicatorsEnabled)
                 }
                 .padding(6)

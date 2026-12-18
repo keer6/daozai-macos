@@ -25,6 +25,7 @@ public final class DaozaiViewModel: ObservableObject {
                 dockBadgeService.stop()
                 unreadBadges = []
             }
+            syncAudioSpectrum()
             syncGlobalHotkey()
             onSettingsChanged?()
         }
@@ -63,6 +64,8 @@ public final class DaozaiViewModel: ObservableObject {
     @Published public var nowPlaying: NowPlayingTrack = NowPlayingTrack()
     @Published public var lyrics: ParsedLyrics = ParsedLyrics()
     @Published public var lyricsLoading: Bool = false
+    @Published public var audioSpectrumLevels: [Double] = Array(repeating: 0, count: AudioSpectrumService.bandCount)
+    @Published public var hasRealAudioSpectrum: Bool = false
     @Published public var systemVolume: Double = 0.5
     @Published public var systemMuted: Bool = false
     private var lastFetchedLyricsKey: String = ""
@@ -128,6 +131,7 @@ public final class DaozaiViewModel: ObservableObject {
     private let systemMonitor = SystemEventMonitor()
     private let dockBadgeService = DockBadgeService()
     private let hotkeyService = GlobalHotkeyService()
+    private let audioSpectrumService = AudioSpectrumService()
 
     // MARK: - Callbacks
     public var onSettingsChanged: (() -> Void)?
@@ -210,28 +214,14 @@ public final class DaozaiViewModel: ObservableObject {
 
         if shouldShowCollapsedLyrics {
             if notchActive {
-                return CGSize(width: max(hardwareNotchWidth + 150, 360), height: notchH + 30)
+                let wingW = notchedCollapsedWidth(includeWaveInWing: false)
+                return CGSize(width: max(wingW, 404), height: notchH + 30)
             }
-            return CGSize(width: settings.form == .notch ? 336 : 304, height: 30)
+            return CGSize(width: settings.form == .notch ? 344 : 312, height: 30)
         }
 
         if notchActive {
-            // Left wing + hardware notch gap + right wing (always extends visibly outside the physical camera notch!)
-            var leftWing: CGFloat = 22
-            if settings.showPet { leftWing += 44 }
-            if pomodoroRunning { leftWing += 48 }
-            if settings.showResidentWeather && weather != nil { leftWing += 48 }
-
-            var rightWing: CGFloat = 58 // clock
-            if settings.showResidentLunar { rightWing += 40 }
-            if settings.showResidentPerformance { rightWing += 56 }
-            if !unreadBadges.isEmpty { rightWing += CGFloat(min(2, unreadBadges.count)) * 28 }
-            if nowPlaying.isPlaying { rightWing += 24 }
-            if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { rightWing += 14 }
-            rightWing += 18
-
-            let symmetricWing = max(leftWing, rightWing, 68)
-            return CGSize(width: hardwareNotchWidth + symmetricWing * 2 + 24, height: notchH)
+            return CGSize(width: notchedCollapsedWidth(includeWaveInWing: true), height: notchH)
         }
 
         // Non-notched display or capsule mode
@@ -246,6 +236,25 @@ public final class DaozaiViewModel: ObservableObject {
         if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { width += 14 }
         if settings.form == .notch { width += 18 }
         return CGSize(width: min(460, max(136, width)), height: 30)
+    }
+
+    private func notchedCollapsedWidth(includeWaveInWing: Bool) -> CGFloat {
+        // Generous wing width so neither "17:44" nor "14°" ever wraps or clips
+        var leftWing: CGFloat = 26
+        if settings.showPet { leftWing += 44 }
+        if pomodoroRunning { leftWing += 52 }
+        else if settings.showResidentWeather && weather != nil { leftWing += 52 }
+
+        var rightWing: CGFloat = 52 // "17:44" tabular single-line
+        if settings.showResidentLunar { rightWing += 42 }
+        if settings.showResidentPerformance { rightWing += 46 }
+        if !unreadBadges.isEmpty { rightWing += CGFloat(min(2, unreadBadges.count)) * 34 }
+        if includeWaveInWing && nowPlaying.isPlaying { rightWing += 26 }
+        if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { rightWing += 16 }
+        rightWing += 24
+
+        let symmetricWing = max(leftWing, rightWing, 84)
+        return hardwareNotchWidth + symmetricWing * 2 + 28
     }
 
     public var shouldShowCollapsedLyrics: Bool {
@@ -638,6 +647,18 @@ public final class DaozaiViewModel: ObservableObject {
         dockBadgeService.activateMessenger(kind)
     }
 
+    private func syncAudioSpectrum() {
+        if settings.realAudioSpectrumEnabled && nowPlaying.isPlaying && !screenLocked {
+            audioSpectrumService.startIfNeeded()
+        } else {
+            audioSpectrumService.stop()
+            if hasRealAudioSpectrum { hasRealAudioSpectrum = false }
+            if audioSpectrumLevels.contains(where: { $0 > 0 }) {
+                audioSpectrumLevels = Array(repeating: 0, count: AudioSpectrumService.bandCount)
+            }
+        }
+    }
+
     private func syncGlobalHotkey() {
         if settings.globalHotkeyEnabled {
             hotkeyService.registerOptionSpace { [weak self] in
@@ -718,6 +739,7 @@ public final class DaozaiViewModel: ObservableObject {
             if locked {
                 self?.collapse()
             }
+            self?.syncAudioSpectrum()
         }
         systemMonitor.start()
 
@@ -798,6 +820,12 @@ public final class DaozaiViewModel: ObservableObject {
         let dt = min(0.1, max(0.001, now.timeIntervalSince(lastFrameDate)))
         lastFrameDate = now
         animationTime += dt
+
+        if settings.realAudioSpectrumEnabled && nowPlaying.isPlaying {
+            let (levels, live) = audioSpectrumService.snapshot()
+            audioSpectrumLevels = levels
+            if hasRealAudioSpectrum != live { hasRealAudioSpectrum = live }
+        }
 
         let idle = SystemEventMonitor.systemIdleSeconds()
         let hour = Calendar.current.component(.hour, from: now)
@@ -906,7 +934,11 @@ public final class DaozaiViewModel: ObservableObject {
         mediaService.pollNowPlaying { [weak self] track in
             Task { @MainActor in
                 guard let self else { return }
+                let playingChanged = self.nowPlaying.isPlaying != track.isPlaying
                 self.nowPlaying = track
+                if playingChanged || (track.isPlaying && self.settings.realAudioSpectrumEnabled) {
+                    self.syncAudioSpectrum()
+                }
                 if track.hasTrack && track.trackKey != self.lastFetchedLyricsKey {
                     self.lastFetchedLyricsKey = track.trackKey
                     self.lyrics = ParsedLyrics()

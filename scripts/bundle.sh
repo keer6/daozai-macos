@@ -68,6 +68,8 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
     <string>岛仔需要与 Apple Music、Spotify 等播放器通信以显示正在播放的歌曲与控制切歌。</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>岛仔需要访问蓝牙状态以展示已连接的耳机、键盘、鼠标等无线设备电量。</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>岛仔需要采样系统输出音频以驱动真实的音乐频谱律动（仅在本地计算频段能量，不录音、不上传）。</string>
 </dict>
 </plist>
 EOF

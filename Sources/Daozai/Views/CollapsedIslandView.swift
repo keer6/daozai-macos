@@ -27,7 +27,7 @@ public struct CollapsedIslandView: View {
         } else if vm.shouldShowCollapsedLyrics, let line = vm.currentLyricText {
             if isHardwareNotchDocked {
                 VStack(spacing: 0) {
-                    notchedWingBar
+                    notchedWingBar(showWave: false)
                     lyricsBar(line: line)
                         .frame(height: 28)
                 }
@@ -35,7 +35,7 @@ public struct CollapsedIslandView: View {
                 lyricsBar(line: line)
             }
         } else if isHardwareNotchDocked {
-            notchedWingBar
+            notchedWingBar(showWave: true)
         } else {
             standardBar
         }
@@ -48,7 +48,7 @@ public struct CollapsedIslandView: View {
     }
 
     /// MacBook notched display layout: Left wing (Pet + Weather/Pomodoro) | Hardware Notch Gap | Right wing (Clock + Wave/Perf)
-    private var notchedWingBar: some View {
+    private func notchedWingBar(showWave: Bool) -> some View {
         let notchH = max(32, vm.hardwareNotchHeight)
         return HStack(spacing: 0) {
             // Left Wing
@@ -70,15 +70,19 @@ public struct CollapsedIslandView: View {
                         Text(vm.pomodoroFormatted)
                             .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                             .foregroundStyle(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 } else if vm.settings.showResidentWeather, let w = vm.weather {
-                    HStack(spacing: 2.5) {
+                    HStack(spacing: 3) {
                         Image(systemName: w.conditionKind.sfSymbol)
                             .symbolRenderingMode(.multicolor)
                             .font(.system(size: 10.5))
                         Text("\(Int(round(w.temperature)))°")
                             .font(.system(size: 11.5, weight: .medium, design: .rounded).monospacedDigit())
                             .foregroundStyle(palette.primaryText.opacity(0.92))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                 }
             }
@@ -95,22 +99,33 @@ public struct CollapsedIslandView: View {
                 Text(vm.clockText)
                     .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundStyle(palette.primaryText)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
 
                 if vm.settings.showResidentLunar {
                     Text(vm.lunarShortText)
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(palette.secondaryText)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
                 if vm.settings.showResidentPerformance {
                     Text("\(Int(round(vm.performance.cpuUsage)))%")
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                         .foregroundStyle(DaozaiColors.mint)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
-                if vm.nowPlaying.isPlaying {
-                    AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
-                        .frame(width: 16, height: 11)
+                if showWave && vm.nowPlaying.isPlaying {
+                    AudioWaveBars(
+                        levels: vm.audioSpectrumLevels,
+                        isLiveAudio: vm.hasRealAudioSpectrum,
+                        time: vm.animationTime,
+                        color: palette.primaryText
+                    )
+                    .frame(width: 20, height: 12)
                 }
 
                 if !vm.unreadBadges.isEmpty {
@@ -203,8 +218,13 @@ public struct CollapsedIslandView: View {
             }
 
             if vm.nowPlaying.isPlaying {
-                AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
-                    .frame(width: 18, height: 12)
+                AudioWaveBars(
+                    levels: vm.audioSpectrumLevels,
+                    isLiveAudio: vm.hasRealAudioSpectrum,
+                    time: vm.animationTime,
+                    color: palette.primaryText
+                )
+                .frame(width: 20, height: 12)
             }
 
             if !vm.unreadBadges.isEmpty {
@@ -264,8 +284,13 @@ public struct CollapsedIslandView: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: 275, alignment: .leading)
 
-            AudioWaveBars(time: vm.animationTime, color: palette.primaryText.opacity(0.85))
-                .frame(width: 16, height: 11)
+            AudioWaveBars(
+                levels: vm.audioSpectrumLevels,
+                isLiveAudio: vm.hasRealAudioSpectrum,
+                time: vm.animationTime,
+                color: palette.primaryText.opacity(0.9)
+            )
+            .frame(width: 20, height: 12)
         }
         .padding(.horizontal, vm.settings.form == .notch ? 22 : 13)
         .frame(height: 28)
@@ -306,19 +331,29 @@ public struct CollapsedIslandView: View {
 }
 
 public struct AudioWaveBars: View {
+    public let levels: [Double]
+    public let isLiveAudio: Bool
     public let time: Double
     public let color: Color
 
-    public init(time: Double, color: Color) {
+    public init(levels: [Double], isLiveAudio: Bool, time: Double, color: Color) {
+        self.levels = levels
+        self.isLiveAudio = isLiveAudio
         self.time = time
         self.color = color
     }
 
     public var body: some View {
         HStack(spacing: 2) {
-            ForEach(0..<4, id: \.self) { i in
-                let phase = sin(time * (5.2 + Double(i) * 1.1) + Double(i) * 1.4)
-                let h = 3.5 + (phase * 0.5 + 0.5) * 8.5
+            ForEach(0..<AudioSpectrumService.bandCount, id: \.self) { i in
+                let h: CGFloat = {
+                    if isLiveAudio, levels.indices.contains(i) {
+                        return CGFloat(2.5 + max(0, min(1, levels[i])) * 10.5)
+                    }
+                    // Subtle low-amplitude fallback when System Audio Recording permission is not granted yet
+                    let phase = sin(time * (4.2 + Double(i) * 0.9) + Double(i) * 1.3)
+                    return CGFloat(3.0 + (phase * 0.5 + 0.5) * 5.0)
+                }()
                 Capsule()
                     .fill(color)
                     .frame(width: 2.2, height: h)
