@@ -331,12 +331,16 @@ public struct AudioWaveBars: View {
     public var body: some View {
         HStack(spacing: 2) {
             ForEach(0..<4, id: \.self) { i in
-                let phase = sin(time * (4.6 + Double(i) * 0.95) + Double(i) * 1.35)
-                let h = 3.0 + (phase * 0.5 + 0.5) * 7.5
                 Capsule()
                     .fill(color)
-                    .frame(width: 2.1, height: h)
+                    .frame(width: 2.1, height: barHeight(for: i))
             }
         }
+    }
+
+    private func barHeight(for index: Int) -> CGFloat {
+        let di = Double(index)
+        let phase = sin(time * (4.6 + di * 0.95) + di * 1.35)
+        return CGFloat(3.0 + (phase * 0.5 + 0.5) * 7.5)
     }
 }
