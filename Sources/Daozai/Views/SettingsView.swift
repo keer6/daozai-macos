@@ -38,15 +38,10 @@ public struct SettingsView: View {
             // Left Sidebar
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(Color.black)
-                            .frame(width: 28, height: 28)
-                        HStack(spacing: 4) {
-                            Capsule().fill(.white).frame(width: 3, height: 8)
-                            Capsule().fill(.white).frame(width: 3, height: 8)
-                        }
-                    }
+                    Image(nsImage: NSApp.applicationIconImage)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 34, height: 34)
                     VStack(alignment: .leading, spacing: 0) {
                         Text("岛仔 · Daozai")
                             .font(.system(size: 13, weight: .bold))
@@ -258,14 +253,6 @@ public struct SettingsView: View {
                     Toggle("常驻显示当前天气", isOn: $vm.settings.showResidentWeather)
                     Toggle("常驻显示 CPU 占用", isOn: $vm.settings.showResidentPerformance)
                     Toggle("播放音乐时显示岛上单行歌词", isOn: $vm.settings.showIslandLyrics)
-                    Toggle("真实音频频谱律动（CoreAudio 实时 FFT，需「系统音频录制」权限）", isOn: $vm.settings.realAudioSpectrumEnabled)
-                    if vm.settings.realAudioSpectrumEnabled {
-                        Text(vm.hasRealAudioSpectrum
-                             ? "● 正在实时采样真实音乐频谱（5 频段 FFT）"
-                             : "○ 等待音频信号或「系统设置 → 隐私与安全性 → 屏幕与系统录音 → 仅系统录音」授权")
-                            .font(.caption)
-                            .foregroundStyle(vm.hasRealAudioSpectrum ? DaozaiColors.green : .secondary)
-                    }
                     Toggle("摄像头 / 麦克风占用指示灯", isOn: $vm.settings.privacyIndicatorsEnabled)
                 }
                 .padding(6)

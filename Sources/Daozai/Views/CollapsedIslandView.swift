@@ -119,13 +119,8 @@ public struct CollapsedIslandView: View {
                 }
 
                 if showWave && vm.nowPlaying.isPlaying {
-                    AudioWaveBars(
-                        levels: vm.audioSpectrumLevels,
-                        isLiveAudio: vm.hasRealAudioSpectrum,
-                        time: vm.animationTime,
-                        color: palette.primaryText
-                    )
-                    .frame(width: 20, height: 12)
+                    AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
+                        .frame(width: 16, height: 11)
                 }
 
                 if !vm.unreadBadges.isEmpty {
@@ -220,13 +215,8 @@ public struct CollapsedIslandView: View {
             }
 
             if vm.nowPlaying.isPlaying {
-                AudioWaveBars(
-                    levels: vm.audioSpectrumLevels,
-                    isLiveAudio: vm.hasRealAudioSpectrum,
-                    time: vm.animationTime,
-                    color: palette.primaryText
-                )
-                .frame(width: 20, height: 12)
+                AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
+                    .frame(width: 16, height: 11)
             }
 
             if !vm.unreadBadges.isEmpty {
@@ -288,13 +278,8 @@ public struct CollapsedIslandView: View {
                 .truncationMode(.tail)
                 .frame(maxWidth: 275, alignment: .leading)
 
-            AudioWaveBars(
-                levels: vm.audioSpectrumLevels,
-                isLiveAudio: vm.hasRealAudioSpectrum,
-                time: vm.animationTime,
-                color: palette.primaryText.opacity(0.9)
-            )
-            .frame(width: 20, height: 12)
+            AudioWaveBars(time: vm.animationTime, color: palette.primaryText.opacity(0.85))
+                .frame(width: 16, height: 11)
         }
         .padding(.horizontal, vm.settings.form == .notch ? 22 : 13)
         .frame(height: 28)
@@ -335,32 +320,22 @@ public struct CollapsedIslandView: View {
 }
 
 public struct AudioWaveBars: View {
-    public let levels: [Double]
-    public let isLiveAudio: Bool
     public let time: Double
     public let color: Color
 
-    public init(levels: [Double], isLiveAudio: Bool, time: Double, color: Color) {
-        self.levels = levels
-        self.isLiveAudio = isLiveAudio
+    public init(time: Double, color: Color) {
         self.time = time
         self.color = color
     }
 
     public var body: some View {
         HStack(spacing: 2) {
-            ForEach(0..<AudioSpectrumService.bandCount, id: \.self) { i in
-                let h: CGFloat = {
-                    if isLiveAudio, levels.indices.contains(i) {
-                        return CGFloat(2.5 + max(0, min(1, levels[i])) * 10.5)
-                    }
-                    // Subtle low-amplitude fallback when System Audio Recording permission is not granted yet
-                    let phase = sin(time * (4.2 + Double(i) * 0.9) + Double(i) * 1.3)
-                    return CGFloat(3.0 + (phase * 0.5 + 0.5) * 5.0)
-                }()
+            ForEach(0..<4, id: \.self) { i in
+                let phase = sin(time * (4.6 + Double(i) * 0.95) + Double(i) * 1.35)
+                let h = 3.0 + (phase * 0.5 + 0.5) * 7.5
                 Capsule()
                     .fill(color)
-                    .frame(width: 2.2, height: h)
+                    .frame(width: 2.1, height: h)
             }
         }
     }

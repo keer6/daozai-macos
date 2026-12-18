@@ -133,13 +133,8 @@ public struct IslandRootView: View {
                         Button {
                             viewModel.selectPage(.music)
                         } label: {
-                            AudioWaveBars(
-                                levels: viewModel.audioSpectrumLevels,
-                                isLiveAudio: viewModel.hasRealAudioSpectrum,
-                                time: viewModel.animationTime,
-                                color: palette.primaryText.opacity(0.85)
-                            )
-                            .frame(width: 20, height: 12)
+                            AudioWaveBars(time: viewModel.animationTime, color: palette.primaryText.opacity(0.85))
+                                .frame(width: 16, height: 11)
                         }
                         .buttonStyle(.plain)
                         .help("切到音乐页")

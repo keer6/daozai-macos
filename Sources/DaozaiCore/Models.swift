@@ -168,7 +168,6 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var privacyIndicatorsEnabled: Bool = true
     public var globalHotkeyEnabled: Bool = true
     public var notchPureBlackWhenCollapsed: Bool = true
-    public var realAudioSpectrumEnabled: Bool = true
 
     public var enabledPages: [IslandPage] = IslandPage.allCases
 

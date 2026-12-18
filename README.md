@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="assets/AppIcon-1024.png" width="112" alt="岛仔 · Daozai for macOS" />
+
 # 岛仔 · Daozai for macOS
 
 **一座小岛，装下 macOS 桌面日常。**

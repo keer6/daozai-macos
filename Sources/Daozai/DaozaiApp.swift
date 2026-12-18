@@ -69,10 +69,33 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
     private func setupMenuBarItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "capsule.tophalf.filled", accessibilityDescription: "岛仔")
+            button.image = Self.makeMenuBarIcon()
             button.toolTip = "岛仔 · Daozai"
         }
         rebuildStatusMenu()
+    }
+
+    /// Crisp monochrome template icon matching Daozai's signature capsule-with-eyes silhouette.
+    private static func makeMenuBarIcon() -> NSImage {
+        let size = NSSize(width: 20, height: 18)
+        let image = NSImage(size: size, flipped: false) { rect in
+            NSColor.black.setFill()
+            let pillRect = NSRect(x: 1.0, y: 3.8, width: 18.0, height: 10.4)
+            let pill = NSBezierPath(roundedRect: pillRect, xRadius: 5.2, yRadius: 5.2)
+
+            // Even-odd fill cuts out the two expressive capsule eyes cleanly for template rendering
+            let combined = NSBezierPath()
+            combined.append(pill)
+            let leftEye = NSBezierPath(roundedRect: NSRect(x: 6.4, y: 6.6, width: 2.3, height: 4.8), xRadius: 1.15, yRadius: 1.15)
+            let rightEye = NSBezierPath(roundedRect: NSRect(x: 11.3, y: 6.6, width: 2.3, height: 4.8), xRadius: 1.15, yRadius: 1.15)
+            combined.append(leftEye)
+            combined.append(rightEye)
+            combined.windingRule = .evenOdd
+            combined.fill()
+            return true
+        }
+        image.isTemplate = true
+        return image
     }
 
     private func rebuildStatusMenu() {

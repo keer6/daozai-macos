@@ -25,7 +25,6 @@ let package = Package(
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("CoreAudio"),
                 .linkedFramework("AudioToolbox"),
-                .linkedFramework("Accelerate"),
                 .linkedFramework("IOKit"),
                 .linkedFramework("IOBluetooth"),
                 .linkedFramework("EventKit"),

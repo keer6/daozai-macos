@@ -25,7 +25,6 @@ public final class DaozaiViewModel: ObservableObject {
                 dockBadgeService.stop()
                 unreadBadges = []
             }
-            syncAudioSpectrum()
             syncGlobalHotkey()
             onSettingsChanged?()
         }
@@ -64,8 +63,6 @@ public final class DaozaiViewModel: ObservableObject {
     @Published public var nowPlaying: NowPlayingTrack = NowPlayingTrack()
     @Published public var lyrics: ParsedLyrics = ParsedLyrics()
     @Published public var lyricsLoading: Bool = false
-    @Published public var audioSpectrumLevels: [Double] = Array(repeating: 0, count: AudioSpectrumService.bandCount)
-    @Published public var hasRealAudioSpectrum: Bool = false
     @Published public var systemVolume: Double = 0.5
     @Published public var systemMuted: Bool = false
     private var lastFetchedLyricsKey: String = ""
@@ -131,7 +128,6 @@ public final class DaozaiViewModel: ObservableObject {
     private let systemMonitor = SystemEventMonitor()
     private let dockBadgeService = DockBadgeService()
     private let hotkeyService = GlobalHotkeyService()
-    private let audioSpectrumService = AudioSpectrumService()
 
     // MARK: - Callbacks
     public var onSettingsChanged: (() -> Void)?
@@ -647,18 +643,6 @@ public final class DaozaiViewModel: ObservableObject {
         dockBadgeService.activateMessenger(kind)
     }
 
-    private func syncAudioSpectrum() {
-        if settings.realAudioSpectrumEnabled && nowPlaying.isPlaying && !screenLocked {
-            audioSpectrumService.startIfNeeded()
-        } else {
-            audioSpectrumService.stop()
-            if hasRealAudioSpectrum { hasRealAudioSpectrum = false }
-            if audioSpectrumLevels.contains(where: { $0 > 0 }) {
-                audioSpectrumLevels = Array(repeating: 0, count: AudioSpectrumService.bandCount)
-            }
-        }
-    }
-
     private func syncGlobalHotkey() {
         if settings.globalHotkeyEnabled {
             hotkeyService.registerOptionSpace { [weak self] in
@@ -739,7 +723,6 @@ public final class DaozaiViewModel: ObservableObject {
             if locked {
                 self?.collapse()
             }
-            self?.syncAudioSpectrum()
         }
         systemMonitor.start()
 
@@ -820,12 +803,6 @@ public final class DaozaiViewModel: ObservableObject {
         let dt = min(0.1, max(0.001, now.timeIntervalSince(lastFrameDate)))
         lastFrameDate = now
         animationTime += dt
-
-        if settings.realAudioSpectrumEnabled && nowPlaying.isPlaying {
-            let (levels, live) = audioSpectrumService.snapshot()
-            audioSpectrumLevels = levels
-            if hasRealAudioSpectrum != live { hasRealAudioSpectrum = live }
-        }
 
         let idle = SystemEventMonitor.systemIdleSeconds()
         let hour = Calendar.current.component(.hour, from: now)
@@ -934,11 +911,7 @@ public final class DaozaiViewModel: ObservableObject {
         mediaService.pollNowPlaying { [weak self] track in
             Task { @MainActor in
                 guard let self else { return }
-                let playingChanged = self.nowPlaying.isPlaying != track.isPlaying
                 self.nowPlaying = track
-                if playingChanged || (track.isPlaying && self.settings.realAudioSpectrumEnabled) {
-                    self.syncAudioSpectrum()
-                }
                 if track.hasTrack && track.trackKey != self.lastFetchedLyricsKey {
                     self.lastFetchedLyricsKey = track.trackKey
                     self.lyrics = ParsedLyrics()

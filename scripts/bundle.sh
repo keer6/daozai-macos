@@ -30,6 +30,9 @@ RESOURCES_DIR="$CONTENTS_DIR/Resources"
 rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp "$BIN_PATH" "$MACOS_DIR/Daozai"
+if [ -f "$ROOT_DIR/assets/AppIcon.icns" ]; then
+    cp "$ROOT_DIR/assets/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+fi
 
 cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -42,6 +45,8 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
     <string>岛仔</string>
     <key>CFBundleExecutable</key>
     <string>Daozai</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>com.daozai.macos</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -68,8 +73,6 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
     <string>岛仔需要与 Apple Music、Spotify 等播放器通信以显示正在播放的歌曲与控制切歌。</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>岛仔需要访问蓝牙状态以展示已连接的耳机、键盘、鼠标等无线设备电量。</string>
-    <key>NSAudioCaptureUsageDescription</key>
-    <string>岛仔需要采样系统输出音频以驱动真实的音乐频谱律动（仅在本地计算频段能量，不录音、不上传）。</string>
 </dict>
 </plist>
 EOF
@@ -87,6 +90,7 @@ else
     codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
 fi
 
+touch "$APP_DIR"
 echo "==> Packaged successfully: $APP_DIR"
 if [ "$RUN_AFTER" -eq 1 ]; then
     echo "==> Launching Daozai.app..."
