@@ -23,6 +23,11 @@ public struct IslandRootView: View {
                     form: viewModel.settings.form,
                     isExpanded: viewModel.isExpanded,
                     isMinimal: viewModel.settings.minimalMode && viewModel.activeToast == nil,
+                    mergeCollapsedHardwareNotch: viewModel.hasHardwareNotch
+                        && viewModel.settings.form == .notch
+                        && viewModel.settings.notchPureBlackWhenCollapsed
+                        && viewModel.activeToast == nil
+                        && !viewModel.shouldShowCollapsedLyrics,
                     cloudTint: viewModel.cloudTint,
                     normalizedCursor: viewModel.normalizedCursor
                 )
@@ -77,6 +82,24 @@ public struct IslandRootView: View {
                     }
                     if notchActive, let pct = viewModel.batteryPercent {
                         MiniBatteryBadge(percent: pct, charging: viewModel.isCharging, palette: palette)
+                    }
+                    ForEach(viewModel.unreadBadges.prefix(2)) { badge in
+                        Button {
+                            viewModel.activateMessenger(badge.kind)
+                        } label: {
+                            HStack(spacing: 2.5) {
+                                Image(systemName: badge.kind.symbolName)
+                                    .font(.system(size: 9, weight: .bold))
+                                Text(badge.label)
+                                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5.5)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(DaozaiColors.fromHex(badge.kind.accentHex)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("打开 \(badge.kind.displayName)")
                     }
                 }
 

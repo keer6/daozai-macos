@@ -6,6 +6,7 @@ public struct SettingsView: View {
     @ObservedObject var vm: DaozaiViewModel
     @State private var selectedTab: SettingsTab = .appearance
     @State private var cityDraft: String = ""
+    @State private var loginItemEnabled: Bool = LoginItemService.isEnabled
 
     public enum SettingsTab: String, CaseIterable, Identifiable {
         case appearance = "外观与位置"
@@ -171,6 +172,7 @@ public struct SettingsView: View {
                 Spacer()
                 Picker("", selection: $vm.settings.displayName) {
                     Text("跟随主屏幕").tag("")
+                    Text("跟随鼠标所在屏幕").tag("__follow_mouse__")
                     ForEach(NSScreen.screens, id: \.localizedName) { screen in
                         Text(screen.localizedName).tag(screen.localizedName)
                     }
@@ -205,8 +207,21 @@ public struct SettingsView: View {
             }
 
             Toggle("极简收起模式（仅显示细小药丸条）", isOn: $vm.settings.minimalMode)
+            Toggle("MacBook 刘海收起时保持纯黑融合", isOn: $vm.settings.notchPureBlackWhenCollapsed)
             Toggle("鼠标靠近时自动展开", isOn: $vm.settings.hoverToExpand)
+            Toggle("全局快捷键 ⌥Space 展开 / 收起小岛", isOn: $vm.settings.globalHotkeyEnabled)
             Toggle("在截图和录屏中隐藏岛仔", isOn: $vm.settings.excludeFromCapture)
+            Toggle("开机自动启动（SMAppService）", isOn: Binding(
+                get: { loginItemEnabled },
+                set: { next in
+                    if LoginItemService.setEnabled(next) {
+                        loginItemEnabled = LoginItemService.isEnabled
+                    }
+                }
+            ))
+            Text("自启状态：\(LoginItemService.statusDescription)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -221,6 +236,8 @@ public struct SettingsView: View {
             LinearGradient(colors: [.white.opacity(0.9), Color(white: 0.85)], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .frostedDark:
             LinearGradient(colors: [Color(white: 0.16), Color(white: 0.28)], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .liquidGlass:
+            LinearGradient(colors: [Color.white.opacity(0.45), DaozaiColors.blue.opacity(0.35), Color.black.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .floatingCloud:
             LinearGradient(colors: [DaozaiColors.purple.opacity(0.85), DaozaiColors.cyan.opacity(0.65), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
         }
@@ -241,6 +258,28 @@ public struct SettingsView: View {
                     Toggle("常驻显示当前天气", isOn: $vm.settings.showResidentWeather)
                     Toggle("常驻显示 CPU 占用", isOn: $vm.settings.showResidentPerformance)
                     Toggle("播放音乐时显示岛上单行歌词", isOn: $vm.settings.showIslandLyrics)
+                    Toggle("摄像头 / 麦克风占用指示灯", isOn: $vm.settings.privacyIndicatorsEnabled)
+                }
+                .padding(6)
+            }
+
+            GroupBox("消息提醒（微信 / QQ / 飞书 / 钉钉 / Telegram / Discord）") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("读取程序坞（Dock）未读角标并一键切窗", isOn: $vm.settings.dockUnreadEnabled)
+                    HStack {
+                        Image(systemName: vm.accessibilityTrusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(vm.accessibilityTrusted ? DaozaiColors.green : DaozaiColors.orange)
+                        Text(vm.accessibilityTrusted ? "已获得辅助功能权限，可实时读取 Dock 角标未读数" : "需要授予「辅助功能」权限以读取 Dock 未读角标（不读取聊天正文）")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        if !vm.accessibilityTrusted {
+                            Button("前往授权") {
+                                vm.requestAccessibilityPermission()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
                 }
                 .padding(6)
             }
@@ -358,6 +397,17 @@ public struct SettingsView: View {
                     Text("歌词数据优先查询 LRCLIB 与网易云公开接口，匹配成功后自动缓存在本机。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Divider()
+                    let hasMC = MediaService.mediaControlBinaryPath() != nil
+                    HStack(spacing: 6) {
+                        Image(systemName: hasMC ? "checkmark.circle.fill" : "info.circle")
+                            .foregroundStyle(hasMC ? DaozaiColors.green : DaozaiColors.blue)
+                        Text(hasMC
+                             ? "已检测到 media-control：支持浏览器、网易云、QQ 音乐等全局「正在播放」"
+                             : "默认原生联动 Apple Music 与 Spotify；如需支持浏览器/网易云/QQ 音乐全局读取，可运行 brew install media-control")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 .padding(6)
             }
@@ -370,7 +420,7 @@ public struct SettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("岛仔 · Daozai for macOS")
                 .font(.title2.bold())
-            Text("版本 0.1.0 · 原生 Swift + SwiftUI + AppKit 复刻版")
+            Text("版本 0.2.0 · 原生 Swift + SwiftUI + AppKit 复刻版")
                 .foregroundStyle(.secondary)
 
             Text("灵感与设计致敬开源项目 Renly1994/xiaotang-daozai（MIT License）。针对 macOS 重新打造原生透明浮窗、刘海贴合、系统毛玻璃、EventKit 日历、CoreAudio 音量、IOKit 性能与蓝牙电量等体验。")

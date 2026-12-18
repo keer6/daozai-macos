@@ -97,6 +97,14 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         primaryItem.representedObject = ""
         primaryItem.state = viewModel.settings.displayName.isEmpty ? .on : .off
         displayMenu.addItem(primaryItem)
+
+        let followMouseItem = NSMenuItem(title: "跟随鼠标所在屏幕", action: #selector(selectDisplay(_:)), keyEquivalent: "")
+        followMouseItem.target = self
+        followMouseItem.representedObject = "__follow_mouse__"
+        followMouseItem.state = viewModel.settings.displayName == "__follow_mouse__" ? .on : .off
+        displayMenu.addItem(followMouseItem)
+
+        displayMenu.addItem(.separator())
         for screen in NSScreen.screens {
             let item = NSMenuItem(title: screen.localizedName, action: #selector(selectDisplay(_:)), keyEquivalent: "")
             item.target = self

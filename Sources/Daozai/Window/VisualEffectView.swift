@@ -37,11 +37,41 @@ public struct NativeVisualEffectView: NSViewRepresentable {
     }
 }
 
+/// Native macOS 26+ Apple Liquid Glass view backed by public `NSGlassEffectView`
+/// (with interactive glass response on macOS 27+).
+@available(macOS 26.0, *)
+public struct NativeLiquidGlassView: NSViewRepresentable {
+    public let cornerRadius: CGFloat
+    public let tintColor: NSColor?
+
+    public init(cornerRadius: CGFloat, tintColor: NSColor? = nil) {
+        self.cornerRadius = cornerRadius
+        self.tintColor = tintColor
+    }
+
+    public func makeNSView(context: Context) -> NSGlassEffectView {
+        let view = NSGlassEffectView()
+        view.style = .clear
+        updateNSView(view, context: context)
+        return view
+    }
+
+    public func updateNSView(_ nsView: NSGlassEffectView, context: Context) {
+        nsView.style = .clear
+        nsView.cornerRadius = cornerRadius
+        nsView.tintColor = tintColor
+        if #available(macOS 27.0, *) {
+            nsView.effectIsInteractive = true
+        }
+    }
+}
+
 public struct IslandSkinBackground: View {
     public let skin: IslandSkin
     public let form: IslandForm
     public let isExpanded: Bool
     public let isMinimal: Bool
+    public let mergeCollapsedHardwareNotch: Bool
     public let cloudTint: Color
     public let normalizedCursor: CGPoint // 0..1 inside island
 
@@ -50,6 +80,7 @@ public struct IslandSkinBackground: View {
         form: IslandForm,
         isExpanded: Bool,
         isMinimal: Bool,
+        mergeCollapsedHardwareNotch: Bool = false,
         cloudTint: Color,
         normalizedCursor: CGPoint
     ) {
@@ -57,6 +88,7 @@ public struct IslandSkinBackground: View {
         self.form = form
         self.isExpanded = isExpanded
         self.isMinimal = isMinimal
+        self.mergeCollapsedHardwareNotch = mergeCollapsedHardwareNotch
         self.cloudTint = cloudTint
         self.normalizedCursor = normalizedCursor
     }
@@ -64,93 +96,146 @@ public struct IslandSkinBackground: View {
     public var body: some View {
         let shape = AnyIslandShape(form: form, isExpanded: isExpanded, isMinimal: isMinimal)
         let palette = SkinPalette(skin: skin)
+        let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
 
-        ZStack {
-            switch skin {
-            case .classicBlack:
-                Color.black
+        // On notched MacBooks, keeping the collapsed notch pure OLED black avoids a bright glass seam around the physical camera cutout.
+        if mergeCollapsedHardwareNotch && !isExpanded {
+            Color.black
+                .clipShape(shape)
+                .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2)
+        } else {
+            ZStack {
+                switch skin {
+                case .classicBlack:
+                    Color.black
 
-            case .cream:
-                LinearGradient(
-                    colors: [
-                        Color(red: 252/255, green: 248/255, blue: 241/255),
-                        Color(red: 246/255, green: 240/255, blue: 229/255)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-
-            case .frostedLight:
-                ZStack {
-                    NativeVisualEffectView(
-                        material: .hudWindow,
-                        blendingMode: .behindWindow,
-                        appearanceName: .aqua
-                    )
+                case .cream:
                     LinearGradient(
-                        colors: [Color.white.opacity(0.62), Color.white.opacity(0.36)],
+                        colors: [
+                            Color(red: 252/255, green: 248/255, blue: 241/255),
+                            Color(red: 246/255, green: 240/255, blue: 229/255)
+                        ],
                         startPoint: .top,
                         endPoint: .bottom
                     )
-                }
 
-            case .frostedDark:
-                ZStack {
-                    NativeVisualEffectView(
-                        material: .hudWindow,
-                        blendingMode: .behindWindow,
-                        appearanceName: .darkAqua
-                    )
-                    LinearGradient(
-                        colors: [Color.black.opacity(0.55), Color.black.opacity(0.38)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                }
+                case .frostedLight:
+                    if reduceTransparency {
+                        Color(red: 242/255, green: 242/255, blue: 247/255)
+                    } else {
+                        ZStack {
+                            NativeVisualEffectView(
+                                material: .hudWindow,
+                                blendingMode: .behindWindow,
+                                appearanceName: .aqua
+                            )
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.62), Color.white.opacity(0.36)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        }
+                    }
 
-            case .floatingCloud:
-                ZStack {
-                    NativeVisualEffectView(
-                        material: .hudWindow,
-                        blendingMode: .behindWindow,
-                        appearanceName: .darkAqua
-                    )
-                    Color.black.opacity(0.42)
-                    RadialGradient(
-                        colors: [
-                            cloudTint.opacity(0.46),
-                            cloudTint.opacity(0.18),
-                            Color.clear
-                        ],
-                        center: UnitPoint(
-                            x: max(0.1, min(0.9, normalizedCursor.x)),
-                            y: max(0.1, min(0.9, normalizedCursor.y))
-                        ),
-                        startRadius: 12,
-                        endRadius: isExpanded ? 260 : 120
-                    )
-                    RadialGradient(
-                        colors: [
-                            DaozaiColors.cyan.opacity(0.18),
-                            Color.clear
-                        ],
-                        center: .topTrailing,
-                        startRadius: 8,
-                        endRadius: 200
-                    )
+                case .frostedDark:
+                    if reduceTransparency {
+                        Color(red: 28/255, green: 28/255, blue: 32/255)
+                    } else {
+                        ZStack {
+                            NativeVisualEffectView(
+                                material: .hudWindow,
+                                blendingMode: .behindWindow,
+                                appearanceName: .darkAqua
+                            )
+                            LinearGradient(
+                                colors: [Color.black.opacity(0.55), Color.black.opacity(0.38)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        }
+                    }
+
+                case .liquidGlass:
+                    if reduceTransparency {
+                        Color(red: 24/255, green: 26/255, blue: 32/255)
+                    } else if #available(macOS 26.0, *), form == .capsule {
+                        ZStack {
+                            NativeLiquidGlassView(
+                                cornerRadius: isExpanded ? 26 : 15,
+                                tintColor: NSColor.black.withAlphaComponent(0.22)
+                            )
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.16), Color.clear, Color.black.opacity(0.18)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        }
+                    } else {
+                        // Flared notch silhouette or macOS 14–15 fallback: crisp behind-window blur + glass specular sheen
+                        ZStack {
+                            NativeVisualEffectView(
+                                material: .hudWindow,
+                                blendingMode: .behindWindow,
+                                appearanceName: .darkAqua
+                            )
+                            LinearGradient(
+                                colors: [
+                                    Color.white.opacity(0.18),
+                                    Color.black.opacity(0.32),
+                                    Color.black.opacity(0.46)
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        }
+                    }
+
+                case .floatingCloud:
+                    ZStack {
+                        if !reduceTransparency {
+                            NativeVisualEffectView(
+                                material: .hudWindow,
+                                blendingMode: .behindWindow,
+                                appearanceName: .darkAqua
+                            )
+                        }
+                        Color.black.opacity(reduceTransparency ? 0.92 : 0.42)
+                        RadialGradient(
+                            colors: [
+                                cloudTint.opacity(0.46),
+                                cloudTint.opacity(0.18),
+                                Color.clear
+                            ],
+                            center: UnitPoint(
+                                x: max(0.1, min(0.9, normalizedCursor.x)),
+                                y: max(0.1, min(0.9, normalizedCursor.y))
+                            ),
+                            startRadius: 12,
+                            endRadius: isExpanded ? 260 : 120
+                        )
+                        RadialGradient(
+                            colors: [
+                                DaozaiColors.cyan.opacity(0.18),
+                                Color.clear
+                            ],
+                            center: .topTrailing,
+                            startRadius: 8,
+                            endRadius: 200
+                        )
+                    }
                 }
             }
+            .clipShape(shape)
+            .overlay(
+                shape
+                    .stroke(palette.strokeBorder, lineWidth: skin == .classicBlack ? 0.6 : 1.0)
+            )
+            .shadow(
+                color: Color.black.opacity(isExpanded ? 0.34 : (form == .capsule ? 0.25 : 0.16)),
+                radius: isExpanded ? 18 : 8,
+                x: 0,
+                y: isExpanded ? 8 : 3
+            )
         }
-        .clipShape(shape)
-        .overlay(
-            shape
-                .stroke(palette.strokeBorder, lineWidth: skin == .classicBlack ? 0.6 : 1.0)
-        )
-        .shadow(
-            color: Color.black.opacity(isExpanded ? 0.34 : (form == .capsule ? 0.25 : 0.16)),
-            radius: isExpanded ? 18 : 8,
-            x: 0,
-            y: isExpanded ? 8 : 3
-        )
     }
 }

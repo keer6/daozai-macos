@@ -112,6 +112,38 @@ public struct CollapsedIslandView: View {
                     AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
                         .frame(width: 16, height: 11)
                 }
+
+                if !vm.unreadBadges.isEmpty {
+                    ForEach(vm.unreadBadges.prefix(2)) { badge in
+                        Button {
+                            vm.activateMessenger(badge.kind)
+                        } label: {
+                            HStack(spacing: 2) {
+                                Image(systemName: badge.kind.symbolName)
+                                    .font(.system(size: 9.5, weight: .bold))
+                                    .foregroundStyle(DaozaiColors.fromHex(badge.kind.accentHex))
+                                Text(badge.label)
+                                    .font(.system(size: 9, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.white)
+                            }
+                            .padding(.horizontal, 4.5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(DaozaiColors.fromHex(badge.kind.accentHex).opacity(0.26)))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                if vm.settings.privacyIndicatorsEnabled && (vm.cameraInUse || vm.microphoneInUse) {
+                    HStack(spacing: 3) {
+                        if vm.cameraInUse {
+                            Circle().fill(DaozaiColors.green).frame(width: 5.5, height: 5.5)
+                        }
+                        if vm.microphoneInUse {
+                            Circle().fill(DaozaiColors.orange).frame(width: 5.5, height: 5.5)
+                        }
+                    }
+                }
                 Spacer(minLength: 0)
             }
             .padding(.leading, 8)
@@ -173,6 +205,38 @@ public struct CollapsedIslandView: View {
             if vm.nowPlaying.isPlaying {
                 AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
                     .frame(width: 18, height: 12)
+            }
+
+            if !vm.unreadBadges.isEmpty {
+                ForEach(vm.unreadBadges.prefix(3)) { badge in
+                    Button {
+                        vm.activateMessenger(badge.kind)
+                    } label: {
+                        HStack(spacing: 2.5) {
+                            Image(systemName: badge.kind.symbolName)
+                                .font(.system(size: 9.5, weight: .bold))
+                                .foregroundStyle(DaozaiColors.fromHex(badge.kind.accentHex))
+                            Text(badge.label)
+                                .font(.system(size: 9, weight: .bold, design: .rounded))
+                                .foregroundStyle(palette.primaryText)
+                        }
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(DaozaiColors.fromHex(badge.kind.accentHex).opacity(0.22)))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if vm.settings.privacyIndicatorsEnabled && (vm.cameraInUse || vm.microphoneInUse) {
+                HStack(spacing: 3) {
+                    if vm.cameraInUse {
+                        Circle().fill(DaozaiColors.green).frame(width: 5.5, height: 5.5)
+                    }
+                    if vm.microphoneInUse {
+                        Circle().fill(DaozaiColors.orange).frame(width: 5.5, height: 5.5)
+                    }
+                }
             }
         }
         .padding(.horizontal, vm.settings.form == .notch ? 20 : 14)

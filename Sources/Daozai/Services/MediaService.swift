@@ -10,30 +10,60 @@ public final class MediaService: @unchecked Sendable {
     private var artworkCache: [String: Data] = [:]
     private var inFlightLyricsKeys: Set<String> = []
 
+    /// Optional Homebrew `media-control` CLI (BSD-3-Clause `mediaremote-adapter`) for universal Now Playing on macOS 15.4+.
+    public static func mediaControlBinaryPath() -> String? {
+        for candidate in ["/opt/homebrew/bin/media-control", "/usr/local/bin/media-control"] {
+            if FileManager.default.isExecutableFile(atPath: candidate) {
+                return candidate
+            }
+        }
+        return nil
+    }
+
     public init() {}
 
     public func pollNowPlaying(completion: @escaping @Sendable (NowPlayingTrack) -> Void) {
         workQueue.async { [weak self] in
             guard let self else { return }
+            if let mcTrack = self.queryViaMediaControlCLI() {
+                completion(mcTrack)
+                return
+            }
             let track = self.queryRunningPlayers()
             completion(track)
         }
     }
 
     public func togglePlayPause(sourceApp: String) {
+        if let bin = Self.mediaControlBinaryPath() {
+            runMediaControl(bin, args: ["toggle-play-pause"])
+            return
+        }
         runTransport(sourceApp: sourceApp, musicCmd: "playpause", spotifyCmd: "playpause", keyCode: nil)
     }
 
     public func nextTrack(sourceApp: String) {
+        if let bin = Self.mediaControlBinaryPath() {
+            runMediaControl(bin, args: ["next-track"])
+            return
+        }
         runTransport(sourceApp: sourceApp, musicCmd: "next track", spotifyCmd: "next track", keyCode: nil)
     }
 
     public func previousTrack(sourceApp: String) {
+        if let bin = Self.mediaControlBinaryPath() {
+            runMediaControl(bin, args: ["previous-track"])
+            return
+        }
         runTransport(sourceApp: sourceApp, musicCmd: "previous track", spotifyCmd: "previous track", keyCode: nil)
     }
 
     public func seek(sourceApp: String, to seconds: Double) {
         let clamped = max(0, seconds)
+        if let bin = Self.mediaControlBinaryPath() {
+            runMediaControl(bin, args: ["seek", String(format: "%.2f", clamped)])
+            return
+        }
         workQueue.async {
             if sourceApp == "Music" {
                 _ = Self.runAppleScript("tell application \"Music\" to set player position to \(clamped)")
@@ -41,6 +71,67 @@ public final class MediaService: @unchecked Sendable {
                 _ = Self.runAppleScript("tell application \"Spotify\" to set player position to \(clamped)")
             }
         }
+    }
+
+    private func runMediaControl(_ bin: String, args: [String]) {
+        workQueue.async {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: bin)
+            proc.arguments = args
+            proc.standardOutput = FileHandle.nullDevice
+            proc.standardError = FileHandle.nullDevice
+            try? proc.run()
+            proc.waitUntilExit()
+        }
+    }
+
+    private func queryViaMediaControlCLI() -> NowPlayingTrack? {
+        guard let bin = Self.mediaControlBinaryPath() else { return nil }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: bin)
+        proc.arguments = ["get"]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+        do {
+            try proc.run()
+        } catch {
+            return nil
+        }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        guard proc.terminationStatus == 0,
+              !data.isEmpty,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let title = json["title"] as? String,
+              !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return nil }
+
+        let artist = (json["artist"] as? String) ?? ""
+        let album = (json["album"] as? String) ?? ""
+        let playing = (json["playing"] as? Bool) ?? ((json["playbackRate"] as? Double ?? 0) > 0)
+        let duration = (json["duration"] as? Double) ?? 0
+        let elapsed = (json["elapsedTimeNow"] as? Double) ?? (json["elapsedTime"] as? Double) ?? 0
+        let bundle = (json["bundleIdentifier"] as? String) ?? "Now Playing"
+
+        let key = "\(title.lowercased())|\(artist.lowercased())"
+        var artData = artworkCache[key]
+        if artData == nil, let b64 = json["artworkData"] as? String, let decoded = Data(base64Encoded: b64) {
+            artworkCache[key] = decoded
+            artData = decoded
+        }
+
+        return NowPlayingTrack(
+            title: title,
+            artist: artist,
+            album: album,
+            sourceApp: bundle,
+            isPlaying: playing,
+            position: elapsed,
+            duration: duration,
+            sampledAt: Date(),
+            artworkData: artData
+        )
     }
 
     private func runTransport(sourceApp: String, musicCmd: String, spotifyCmd: String, keyCode: Int?) {

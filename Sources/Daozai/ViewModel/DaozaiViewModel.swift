@@ -19,6 +19,13 @@ public final class DaozaiViewModel: ObservableObject {
             } else {
                 clipboardService.stop()
             }
+            if settings.dockUnreadEnabled {
+                dockBadgeService.start()
+            } else {
+                dockBadgeService.stop()
+                unreadBadges = []
+            }
+            syncGlobalHotkey()
             onSettingsChanged?()
         }
     }
@@ -104,6 +111,13 @@ public final class DaozaiViewModel: ObservableObject {
     @Published public var bluetoothDevices: [BluetoothDeviceInfo] = []
     @Published public var bluetoothScanning: Bool = false
 
+    // MARK: - Messenger Dock Unread & Privacy Indicators
+    @Published public var unreadBadges: [MessengerUnreadBadge] = []
+    @Published public var accessibilityTrusted: Bool = false
+    @Published public var cameraInUse: Bool = false
+    @Published public var microphoneInUse: Bool = false
+    @Published public var screenLocked: Bool = false
+
     // MARK: - Services
     private let mediaService = MediaService()
     private let weatherService = WeatherService()
@@ -112,6 +126,8 @@ public final class DaozaiViewModel: ObservableObject {
     private let bluetoothService = BluetoothService()
     private let clipboardService = ClipboardService()
     private let systemMonitor = SystemEventMonitor()
+    private let dockBadgeService = DockBadgeService()
+    private let hotkeyService = GlobalHotkeyService()
 
     // MARK: - Callbacks
     public var onSettingsChanged: (() -> Void)?
@@ -209,7 +225,9 @@ public final class DaozaiViewModel: ObservableObject {
             var rightWing: CGFloat = 58 // clock
             if settings.showResidentLunar { rightWing += 40 }
             if settings.showResidentPerformance { rightWing += 56 }
+            if !unreadBadges.isEmpty { rightWing += CGFloat(min(2, unreadBadges.count)) * 28 }
             if nowPlaying.isPlaying { rightWing += 24 }
+            if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { rightWing += 14 }
             rightWing += 18
 
             let symmetricWing = max(leftWing, rightWing, 68)
@@ -223,9 +241,11 @@ public final class DaozaiViewModel: ObservableObject {
         if pomodoroRunning { width += 52 }
         if settings.showResidentWeather && weather != nil { width += 50 }
         if settings.showResidentPerformance { width += 62 }
+        if !unreadBadges.isEmpty { width += CGFloat(min(3, unreadBadges.count)) * 28 }
         if nowPlaying.isPlaying { width += 24 }
+        if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { width += 14 }
         if settings.form == .notch { width += 18 }
-        return CGSize(width: min(440, max(136, width)), height: 30)
+        return CGSize(width: min(460, max(136, width)), height: 30)
     }
 
     public var shouldShowCollapsedLyrics: Bool {
@@ -598,6 +618,27 @@ public final class DaozaiViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Messenger Dock Badges & Hotkey Actions
+
+    public func requestAccessibilityPermission() {
+        dockBadgeService.requestAccessibilityPermission()
+        accessibilityTrusted = dockBadgeService.checkAccessibilityStatus()
+    }
+
+    public func activateMessenger(_ kind: MessengerKind) {
+        dockBadgeService.activateMessenger(kind)
+    }
+
+    private func syncGlobalHotkey() {
+        if settings.globalHotkeyEnabled {
+            hotkeyService.registerOptionSpace { [weak self] in
+                self?.toggleExpand()
+            }
+        } else {
+            hotkeyService.unregister()
+        }
+    }
+
     // MARK: - Internal Wiring & Loops
 
     private func bindServices() {
@@ -663,7 +704,34 @@ public final class DaozaiViewModel: ObservableObject {
                 ))
             }
         }
+        systemMonitor.onScreenLockChanged = { [weak self] locked in
+            self?.screenLocked = locked
+            if locked {
+                self?.collapse()
+            }
+        }
         systemMonitor.start()
+
+        accessibilityTrusted = dockBadgeService.checkAccessibilityStatus()
+        dockBadgeService.onBadgesChanged = { [weak self] current, increased in
+            guard let self else { return }
+            self.unreadBadges = current
+            self.accessibilityTrusted = self.dockBadgeService.accessibilityTrusted
+            if let newest = increased.first, !self.screenLocked {
+                self.petEngine.react(.happy, duration: 2.0)
+                self.showToast(IslandToast(
+                    icon: newest.kind.symbolName,
+                    title: "\(newest.kind.displayName)新消息",
+                    detail: "\(newest.label) 条未读",
+                    accentHex: newest.kind.accentHex,
+                    duration: 3.0
+                ))
+            }
+        }
+        if settings.dockUnreadEnabled {
+            dockBadgeService.start()
+        }
+        syncGlobalHotkey()
     }
 
     private func startTimers() {
@@ -716,6 +784,7 @@ public final class DaozaiViewModel: ObservableObject {
     }
 
     private func stepAnimation() {
+        guard !screenLocked else { return }
         let now = Date()
         let dt = min(0.1, max(0.001, now.timeIntervalSince(lastFrameDate)))
         lastFrameDate = now
@@ -784,6 +853,8 @@ public final class DaozaiViewModel: ObservableObject {
             }
         }
 
+        guard !screenLocked else { return }
+
         // Water & Stand reminders
         if settings.waterReminderEnabled,
            now.timeIntervalSince(lastWaterReminderAt) >= Double(max(15, settings.waterReminderMinutes) * 60),
@@ -799,6 +870,13 @@ public final class DaozaiViewModel: ObservableObject {
             lastStandReminderAt = now
             showToast(IslandToast(icon: "figure.stand", title: "该起来活动了", detail: "已经坐了 \(settings.standReminderMinutes) 分钟", accentHex: "#46C87D", duration: 4.0))
             sendLocalNotification(title: "岛仔久坐提醒", body: "站起来伸个懒腰，远眺一下吧！")
+        }
+
+        // Privacy hardware indicators (Camera / Microphone) every 2s
+        if settings.privacyIndicatorsEnabled && (Int(animationTime) % 2 == 0) {
+            let privacy = MediaPrivacyMonitor.sample()
+            if privacy.cameraInUse != cameraInUse { cameraInUse = privacy.cameraInUse }
+            if privacy.microphoneInUse != microphoneInUse { microphoneInUse = privacy.microphoneInUse }
         }
 
         // Telemetry sampling (only when performance page visible or resident perf enabled or every 3s for pet fan)

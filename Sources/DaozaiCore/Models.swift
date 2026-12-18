@@ -7,6 +7,7 @@ public enum IslandSkin: String, Codable, CaseIterable, Identifiable, Sendable {
     case cream
     case frostedLight
     case frostedDark
+    case liquidGlass
     case floatingCloud
 
     public var id: String { rawValue }
@@ -17,6 +18,7 @@ public enum IslandSkin: String, Codable, CaseIterable, Identifiable, Sendable {
         case .cream: return "奶油"
         case .frostedLight: return "毛玻璃·浅"
         case .frostedDark: return "毛玻璃·深"
+        case .liquidGlass: return "液态玻璃"
         case .floatingCloud: return "悬浮云"
         }
     }
@@ -27,6 +29,7 @@ public enum IslandSkin: String, Codable, CaseIterable, Identifiable, Sendable {
         case .cream: return "温暖柔和的奶油浅色"
         case .frostedLight: return "透出桌面的明亮毛玻璃"
         case .frostedDark: return "融入桌面的深色磨砂质感"
+        case .liquidGlass: return "macOS 原生 Liquid Glass 折射"
         case .floatingCloud: return "随专辑封面与光标律动的柔光"
         }
     }
@@ -147,7 +150,8 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
 public struct AppSettings: Codable, Equatable, Sendable {
     public var skin: IslandSkin = .classicBlack
     public var form: IslandForm = .notch
-    public var displayName: String = "" // empty = primary screen (or Built-in)
+    /// "" = primary screen, "__follow_mouse__" = follow cursor screen, otherwise screen.localizedName
+    public var displayName: String = ""
     public var scale: Double = 1.0
     public var horizontalOffset: Double = 0.0
     public var minimalMode: Bool = false
@@ -160,6 +164,10 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var excludeFromCapture: Bool = false
     public var clipboardEnabled: Bool = true
     public var hoverToExpand: Bool = true
+    public var dockUnreadEnabled: Bool = true
+    public var privacyIndicatorsEnabled: Bool = true
+    public var globalHotkeyEnabled: Bool = true
+    public var notchPureBlackWhenCollapsed: Bool = true
 
     public var enabledPages: [IslandPage] = IslandPage.allCases
 
@@ -740,6 +748,99 @@ public struct BluetoothDeviceInfo: Identifiable, Equatable, Sendable {
         if let batteryPercent { return batteryPercent }
         let earbuds = [leftBattery, rightBattery].compactMap { $0 }
         return earbuds.min()
+    }
+}
+
+// MARK: - Messenger Dock Badge Unread
+
+public enum MessengerKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case wechat
+    case qq
+    case wecom
+    case feishu
+    case dingtalk
+    case telegram
+    case discord
+    case slack
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .wechat: return "微信"
+        case .qq: return "QQ"
+        case .wecom: return "企业微信"
+        case .feishu: return "飞书"
+        case .dingtalk: return "钉钉"
+        case .telegram: return "Telegram"
+        case .discord: return "Discord"
+        case .slack: return "Slack"
+        }
+    }
+
+    public var symbolName: String {
+        switch self {
+        case .wechat, .wecom: return "message.fill"
+        case .qq: return "bubble.left.and.bubble.right.fill"
+        case .feishu, .dingtalk: return "paperplane.fill"
+        case .telegram: return "paperplane.circle.fill"
+        case .discord: return "headphones.circle.fill"
+        case .slack: return "number.square.fill"
+        }
+    }
+
+    public var accentHex: String {
+        switch self {
+        case .wechat: return "#07C160"
+        case .qq: return "#12B7F5"
+        case .wecom: return "#2B7CE9"
+        case .feishu: return "#3370FF"
+        case .dingtalk: return "#0089FF"
+        case .telegram: return "#2AABEE"
+        case .discord: return "#5865F2"
+        case .slack: return "#E01E5A"
+        }
+    }
+
+    public var bundleIdentifiers: [String] {
+        switch self {
+        case .wechat: return ["com.tencent.xinWeChat"]
+        case .qq: return ["com.tencent.qq"]
+        case .wecom: return ["com.tencent.WeWorkMac"]
+        case .feishu: return ["com.electron.lark", "com.bytedance.feishu", "com.larksuite.larkApp"]
+        case .dingtalk: return ["com.alibaba.DingTalkMac"]
+        case .telegram: return ["ru.keepcoder.Telegram", "org.telegram.desktop"]
+        case .discord: return ["com.hnc.Discord"]
+        case .slack: return ["com.tinyspeck.slackmacgap"]
+        }
+    }
+
+    public static func match(title: String, bundleURL: String? = nil) -> MessengerKind? {
+        let lowerTitle = title.lowercased()
+        let lowerURL = (bundleURL ?? "").lowercased()
+        if lowerTitle == "微信" || lowerTitle == "wechat" || lowerURL.contains("wechat.app") { return .wechat }
+        if lowerTitle == "qq" || lowerURL.contains("/qq.app") { return .qq }
+        if lowerTitle.contains("企业微信") || lowerTitle.contains("wecom") || lowerURL.contains("wework") { return .wecom }
+        if lowerTitle.contains("飞书") || lowerTitle == "lark" || lowerURL.contains("lark") || lowerURL.contains("feishu") { return .feishu }
+        if lowerTitle.contains("钉钉") || lowerTitle == "dingtalk" || lowerURL.contains("dingtalk") { return .dingtalk }
+        if lowerTitle.contains("telegram") || lowerURL.contains("telegram") { return .telegram }
+        if lowerTitle.contains("discord") || lowerURL.contains("discord") { return .discord }
+        if lowerTitle.contains("slack") || lowerURL.contains("slack") { return .slack }
+        return nil
+    }
+}
+
+public struct MessengerUnreadBadge: Identifiable, Equatable, Sendable {
+    public var id: String { kind.rawValue }
+    public var kind: MessengerKind
+    public var label: String
+    public var count: Int?
+
+    public init(kind: MessengerKind, label: String) {
+        self.kind = kind
+        self.label = label
+        let digits = label.filter(\.isNumber)
+        self.count = Int(digits)
     }
 }
 

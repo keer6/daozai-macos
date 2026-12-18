@@ -21,6 +21,7 @@ public final class IslandWindowController: NSObject {
     private var pointerTimer: Timer?
     private var lastScrollFlipAt: Date = .distantPast
     private var lastHitState: Bool = false
+    private var activeScreenName: String = ""
 
     /// Generous transparent canvas hosting both collapsed pill and expanded cards without resizing the NSWindow mid-animation.
     public static let canvasWidth: CGFloat = 620
@@ -107,6 +108,7 @@ public final class IslandWindowController: NSObject {
 
     public func repositionOnScreen() {
         guard let screen = preferredScreen() else { return }
+        activeScreenName = screen.localizedName
         let screenFrame = screen.frame
         let scale = CGFloat(viewModel.settings.scale)
         let width = Self.canvasWidth * max(0.8, min(1.4, scale))
@@ -132,8 +134,15 @@ public final class IslandWindowController: NSObject {
     }
 
     private func preferredScreen() -> NSScreen? {
-        let name = viewModel.settings.displayName
-        if !name.isEmpty, let match = NSScreen.screens.first(where: { $0.localizedName == name }) {
+        let pref = viewModel.settings.displayName
+        if pref == "__follow_mouse__" {
+            let mouse = NSEvent.mouseLocation
+            if let underMouse = NSScreen.screens.first(where: { $0.frame.contains(mouse) }) {
+                return underMouse
+            }
+        }
+        if !pref.isEmpty && pref != "__follow_mouse__",
+           let match = NSScreen.screens.first(where: { $0.localizedName == pref }) {
             return match
         }
         return NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main ?? NSScreen.screens.first
@@ -181,6 +190,14 @@ public final class IslandWindowController: NSObject {
 
     private func evaluatePointer() {
         let mouse = NSEvent.mouseLocation
+        // Follow cursor across displays cleanly while collapsed
+        if viewModel.settings.displayName == "__follow_mouse__",
+           !viewModel.isExpanded,
+           !viewModel.isPinnedOpen,
+           let underMouse = NSScreen.screens.first(where: { $0.frame.contains(mouse) }),
+           underMouse.localizedName != activeScreenName {
+            repositionOnScreen()
+        }
         let frame = panel.frame
         let scale = CGFloat(viewModel.settings.scale)
 

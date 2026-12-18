@@ -139,4 +139,26 @@ struct DaozaiCoreTests {
         #expect(WeatherConditionKind.describe(wmoCode: 61) == "小雨")
         #expect(WeatherConditionKind.describe(wmoCode: 95) == "雷阵雨")
     }
+
+    @Test("Messenger Dock badge matching and unread count parsing")
+    func messengerDockBadgeMatching() {
+        #expect(MessengerKind.match(title: "微信") == .wechat)
+        #expect(MessengerKind.match(title: "WeChat") == .wechat)
+        #expect(MessengerKind.match(title: "QQ") == .qq)
+        #expect(MessengerKind.match(title: "飞书") == .feishu)
+        #expect(MessengerKind.match(title: "钉钉") == .dingtalk)
+        #expect(MessengerKind.match(title: "Telegram") == .telegram)
+        #expect(MessengerKind.match(title: "Finder") == nil)
+
+        let badge = MessengerUnreadBadge(kind: .wechat, label: "12")
+        #expect(badge.count == 12)
+        let dotBadge = MessengerUnreadBadge(kind: .slack, label: "•")
+        #expect(dotBadge.count == nil)
+    }
+
+    @Test("Liquid Glass skin is registered in IslandSkin")
+    func liquidGlassSkinRegistered() {
+        #expect(IslandSkin.allCases.contains(.liquidGlass))
+        #expect(IslandSkin.liquidGlass.displayName == "液态玻璃")
+    }
 }

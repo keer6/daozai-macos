@@ -14,6 +14,7 @@ public final class SystemEventMonitor {
     public var onCapsLockChanged: ((Bool) -> Void)?
     public var onNetworkChanged: ((Bool, String) -> Void)?
     public var onBatteryChanged: ((Int?, Bool, Bool) -> Void)? // percent, isCharging, chargingStateChanged
+    public var onScreenLockChanged: ((Bool) -> Void)?
 
     public private(set) var volume: Double = 0.5
     public private(set) var isMuted: Bool = false
@@ -22,6 +23,7 @@ public final class SystemEventMonitor {
     public private(set) var networkKind: String = "Wi-Fi"
     public private(set) var batteryPercent: Int? = nil
     public private(set) var isCharging: Bool = false
+    public private(set) var screenLocked: Bool = false
 
     private let pathMonitor = NWPathMonitor()
     private let pathQueue = DispatchQueue(label: "com.daozai.network-monitor")
@@ -40,6 +42,7 @@ public final class SystemEventMonitor {
 
     public func start() {
         startNetworkMonitor()
+        startLockMonitor()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.pollTick()
@@ -52,6 +55,23 @@ public final class SystemEventMonitor {
         pollTimer?.invalidate()
         pollTimer = nil
         pathMonitor.cancel()
+        DistributedNotificationCenter.default().removeObserver(self)
+    }
+
+    private func startLockMonitor() {
+        let dnc = DistributedNotificationCenter.default()
+        dnc.addObserver(forName: NSNotification.Name("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.screenLocked = true
+                self?.onScreenLockChanged?(true)
+            }
+        }
+        dnc.addObserver(forName: NSNotification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.screenLocked = false
+                self?.onScreenLockChanged?(false)
+            }
+        }
     }
 
     private func startNetworkMonitor() {

@@ -31,6 +31,9 @@ let package = Package(
                 .linkedFramework("Network"),
                 .linkedFramework("Security"),
                 .linkedFramework("Carbon"),
+                .linkedFramework("ApplicationServices"),
+                .linkedFramework("CoreMediaIO"),
+                .linkedFramework("ServiceManagement"),
                 .linkedFramework("UserNotifications")
             ]
         ),

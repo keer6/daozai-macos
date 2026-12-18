@@ -51,9 +51,9 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.1.0</string>
+    <string>0.2.0</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>2</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -77,6 +77,8 @@ codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
 echo "==> Packaged successfully: $APP_DIR"
 if [ "$RUN_AFTER" -eq 1 ]; then
     echo "==> Launching Daozai.app..."
-    pkill -x Daozai >/dev/null 2>&1 || true
+    if pkill -x Daozai >/dev/null 2>&1; then
+        sleep 0.5
+    fi
     open "$APP_DIR"
 fi

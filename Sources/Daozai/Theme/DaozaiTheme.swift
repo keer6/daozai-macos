@@ -101,6 +101,17 @@ public struct SkinPalette {
             strokeBorder = Color.white.opacity(0.18)
             petInk = .white
 
+        case .liquidGlass:
+            primaryText = .white
+            secondaryText = Color.white.opacity(0.82)
+            dimText = Color.white.opacity(0.58)
+            cardBackground = Color.black.opacity(0.24)
+            buttonBackground = Color.white.opacity(0.16)
+            buttonHover = Color.white.opacity(0.26)
+            trackBackground = Color.white.opacity(0.16)
+            strokeBorder = Color.white.opacity(0.32)
+            petInk = .white
+
         case .floatingCloud:
             primaryText = .white
             secondaryText = Color.white.opacity(0.78)
