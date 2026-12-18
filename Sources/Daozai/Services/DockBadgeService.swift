@@ -138,7 +138,9 @@ public final class DockBadgeService {
         var value: CFTypeRef?
         let err = AXUIElementCopyAttributeValue(element, attr as CFString, &value)
         guard err == .success else { return nil }
-        return value as? String
+        if let str = value as? String { return str }
+        if let num = value as? NSNumber { return num.stringValue }
+        return nil
     }
 
     private static func copyAXURLString(_ element: AXUIElement) -> String? {

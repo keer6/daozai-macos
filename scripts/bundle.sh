@@ -74,7 +74,18 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
 </plist>
 EOF
 
-codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
+# Use an explicit signing identity via CODESIGN_IDENTITY (recommended so macOS TCC permissions
+# survive rebuilds); otherwise default to fast ad-hoc signing (-).
+SIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+if [ "$SIGN_IDENTITY" != "-" ]; then
+    echo "==> Signing with identity: $SIGN_IDENTITY"
+    if ! codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_DIR"; then
+        echo "==> Signing with $SIGN_IDENTITY failed; falling back to ad-hoc signature (-)"
+        codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
+    fi
+else
+    codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
+fi
 
 echo "==> Packaged successfully: $APP_DIR"
 if [ "$RUN_AFTER" -eq 1 ]; then

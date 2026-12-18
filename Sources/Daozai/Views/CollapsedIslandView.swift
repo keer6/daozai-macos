@@ -140,6 +140,8 @@ public struct CollapsedIslandView: View {
                                 Text(badge.label)
                                     .font(.system(size: 9, weight: .bold, design: .rounded))
                                     .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                             .padding(.horizontal, 4.5)
                             .padding(.vertical, 1.5)
@@ -239,6 +241,8 @@ public struct CollapsedIslandView: View {
                             Text(badge.label)
                                 .font(.system(size: 9, weight: .bold, design: .rounded))
                                 .foregroundStyle(palette.primaryText)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
                         }
                         .padding(.horizontal, 5)
                         .padding(.vertical, 1.5)

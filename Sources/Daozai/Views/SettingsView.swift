@@ -286,6 +286,12 @@ public struct SettingsView: View {
                                 vm.requestAccessibilityPermission()
                             }
                             .controlSize(.small)
+                            Button("系统设置") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                            .controlSize(.small)
                         }
                     }
                 }
