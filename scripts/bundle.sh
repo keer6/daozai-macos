@@ -4,24 +4,61 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
-if [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
+if [ -z "${DEVELOPER_DIR:-}" ] && [ -d "/Applications/Xcode.app/Contents/Developer" ]; then
     export DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
 fi
 
 CONFIG="${BUILD_CONFIG:-release}"
+VERSION="${APP_VERSION:-0.2.0}"
+BUILD_NUMBER="${APP_BUILD_NUMBER:-2}"
+ARCH_MODE="${ARCH_MODE:-native}"   # native | arm64 | universal
 RUN_AFTER=0
-for arg in "$@"; do
-    case "$arg" in
+MAKE_DIST=0
+
+while [ $# -gt 0 ]; do
+    case "$1" in
         --debug) CONFIG="debug" ;;
         --release) CONFIG="release" ;;
         --run) RUN_AFTER=1 ;;
+        --dist) MAKE_DIST=1 ;;
+        --universal) ARCH_MODE="universal" ;;
+        --version)
+            shift
+            VERSION="${1#v}"
+            ;;
+        --build-number)
+            shift
+            BUILD_NUMBER="$1"
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            exit 1
+            ;;
     esac
+    shift
 done
 
-echo "==> Building Daozai ($CONFIG)..."
-swift build -c "$CONFIG"
+echo "==> Building Daozai ($CONFIG, v$VERSION, arch=$ARCH_MODE)..."
 
-BIN_PATH="$(swift build -c "$CONFIG" --show-bin-path)/Daozai"
+ARCH_LABEL="$(uname -m)"
+if [ "$ARCH_MODE" = "universal" ]; then
+    if swift build -c "$CONFIG" --arch arm64 --arch x86_64; then
+        BIN_PATH="$(swift build -c "$CONFIG" --arch arm64 --arch x86_64 --show-bin-path)/Daozai"
+        ARCH_LABEL="universal"
+    else
+        echo "==> Universal build unsupported by current SDK; falling back to native ($ARCH_LABEL)..."
+        swift build -c "$CONFIG"
+        BIN_PATH="$(swift build -c "$CONFIG" --show-bin-path)/Daozai"
+    fi
+elif [ "$ARCH_MODE" = "arm64" ]; then
+    swift build -c "$CONFIG" --arch arm64
+    BIN_PATH="$(swift build -c "$CONFIG" --arch arm64 --show-bin-path)/Daozai"
+    ARCH_LABEL="arm64"
+else
+    swift build -c "$CONFIG"
+    BIN_PATH="$(swift build -c "$CONFIG" --show-bin-path)/Daozai"
+fi
+
 APP_DIR="$ROOT_DIR/build/Daozai.app"
 CONTENTS_DIR="$APP_DIR/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
@@ -34,7 +71,7 @@ if [ -f "$ROOT_DIR/assets/AppIcon.icns" ]; then
     cp "$ROOT_DIR/assets/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 fi
 
-cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
+cat > "$CONTENTS_DIR/Info.plist" << EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -56,9 +93,9 @@ cat > "$CONTENTS_DIR/Info.plist" << 'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.0</string>
+    <string>${VERSION}</string>
     <key>CFBundleVersion</key>
-    <string>2</string>
+    <string>${BUILD_NUMBER}</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -91,7 +128,41 @@ else
 fi
 
 touch "$APP_DIR"
-echo "==> Packaged successfully: $APP_DIR"
+echo "==> Packaged app: $APP_DIR"
+
+if [ "$MAKE_DIST" -eq 1 ]; then
+    DIST_DIR="$ROOT_DIR/build/dist"
+    DMG_STAGE="$ROOT_DIR/build/dmg-stage"
+    rm -rf "$DIST_DIR" "$DMG_STAGE"
+    mkdir -p "$DIST_DIR" "$DMG_STAGE"
+
+    ZIP_NAME="Daozai-v${VERSION}-macos-${ARCH_LABEL}.zip"
+    DMG_NAME="Daozai-v${VERSION}-macos-${ARCH_LABEL}.dmg"
+
+    echo "==> Creating ZIP: $ZIP_NAME"
+    ditto -c -k --sequesterRsrc --keepParent "$APP_DIR" "$DIST_DIR/$ZIP_NAME"
+
+    echo "==> Creating DMG: $DMG_NAME"
+    cp -R "$APP_DIR" "$DMG_STAGE/Daozai.app"
+    ln -s /Applications "$DMG_STAGE/Applications"
+    hdiutil create \
+        -volname "Daozai v${VERSION}" \
+        -srcfolder "$DMG_STAGE" \
+        -ov \
+        -format UDZO \
+        "$DIST_DIR/$DMG_NAME" >/dev/null
+    rm -rf "$DMG_STAGE"
+
+    (
+        cd "$DIST_DIR"
+        shasum -a 256 "$DMG_NAME" "$ZIP_NAME" > SHA256SUMS.txt
+    )
+
+    echo "==> Release artifacts ready in $DIST_DIR:"
+    ls -lh "$DIST_DIR"
+    cat "$DIST_DIR/SHA256SUMS.txt"
+fi
+
 if [ "$RUN_AFTER" -eq 1 ]; then
     echo "==> Launching Daozai.app..."
     if pkill -x Daozai >/dev/null 2>&1; then

@@ -8,10 +8,13 @@
 
 使用原生 **Swift + SwiftUI + AppKit** 打造的 macOS 桌面信息岛，致敬开源项目 [Renly1994/xiaotang-daozai](https://github.com/Renly1994/xiaotang-daozai)。
 
-[![macOS](https://img.shields.io/badge/macOS-14%2B%20(Apple%20Silicon%20%2F%20Intel)-000000?logo=apple)](https://github.com/keer6/daozai-macos)
+[![Latest Release](https://img.shields.io/github/v/release/keer6/daozai-macos?color=7955b8&label=最新版本)](https://github.com/keer6/daozai-macos/releases/latest)
+[![macOS](https://img.shields.io/badge/macOS-14%2B%20(Apple%20Silicon%20%2F%20Intel)-000000?logo=apple)](https://github.com/keer6/daozai-macos/releases/latest)
 [![Swift](https://img.shields.io/badge/Swift-SwiftUI%20%2B%20AppKit-F05138?logo=swift&logoColor=white)](Package.swift)
 [![License](https://img.shields.io/badge/License-MIT-3cbf91)](LICENSE)
 [![Inspired By](https://img.shields.io/badge/Inspired%20by-xiaotang--daozai-7955b8)](https://github.com/Renly1994/xiaotang-daozai)
+
+**[下载 macOS 成品版](https://github.com/keer6/daozai-macos/releases/latest)** · [更新记录](CHANGELOG.md) · [开源致敬声明](NOTICE)
 
 </div>
 
@@ -48,7 +51,21 @@
 
 ---
 
-## 快速构建与运行
+## 下载安装（推荐）
+
+前往 **[GitHub Releases 最新版本](https://github.com/keer6/daozai-macos/releases/latest)** 下载由 GitHub Actions 自动编译打包的成品：
+
+| 下载文件 | 说明 |
+| --- | --- |
+| `Daozai-v版本号-macos-*.dmg` | **推荐**。双击挂载后将 `Daozai.app` 拖入 `Applications` 即可使用 |
+| `Daozai-v版本号-macos-*.zip` | 免安装压缩包，解压后直接运行 |
+| `SHA256SUMS.txt` | 校验文件，可用 `shasum -a 256 -c SHA256SUMS.txt` 验证完整性 |
+
+> **首次打开说明**：当前开源免费版本暂未做商业 Apple Developer ID 公证，首次打开若提示无法验证开发者，可右键 App →「打开」，或在终端执行 `xattr -cr /Applications/Daozai.app`。
+
+---
+
+## 从源码构建与发布
 
 环境要求：**macOS 14+**、**Xcode（Swift 5.10+）**，零第三方依赖。
 
@@ -62,9 +79,12 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 # 编译 Release 版本、打包为 build/Daozai.app 并立即启动
 chmod +x scripts/bundle.sh
 ./scripts/bundle.sh --release --run
+
+# 本地生成发布产物（build/dist/ 下的 .dmg、.zip 与 SHA256SUMS.txt）
+./scripts/bundle.sh --release --dist
 ```
 
-打包完成后，可将 `build/Daozai.app` 直接拖入 `/Applications` 使用。双击已运行的 `Daozai.app` 或点击菜单栏图标可随时展开小岛与打开设置。
+推送版本标签（例如 `git tag v0.2.0 && git push origin v0.2.0`）后，[release.yml](.github/workflows/release.yml) 会自动运行测试、编译通用二进制、从 [CHANGELOG.md](CHANGELOG.md) 提取该版本更新记录并发布到 GitHub Releases。
 
 ---
 

@@ -1,0 +1,98 @@
+name: Release macOS
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.2.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release tag
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VERSION="${TAG#v}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Show toolchain versions
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Run unit tests
+        run: swift test
+
+      - name: Build and package macOS release artifacts
+        run: |
+          chmod +x scripts/bundle.sh
+          ./scripts/bundle.sh \
+            --release \
+            --universal \
+            --dist \
+            --version "${{ steps.meta.outputs.version }}" \
+            --build-number "${{ github.run_number }}"
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          python3 - "${{ steps.meta.outputs.tag }}" "${{ steps.meta.outputs.version }}" << 'PYEOF' > release-notes.md
+          import re, sys, pathlib
+
+          tag, version = sys.argv[1], sys.argv[2]
+          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8") if pathlib.Path("CHANGELOG.md").exists() else ""
+
+          # Match section header: ## [v0.2.0] ... or ## [0.2.0] ... until next ## [
+          pattern = rf"^## \[(?:v?{re.escape(version)})\]\s*[^\n]*\n(.*?)(?=^## \[|\Z)"
+          m = re.search(pattern, changelog, flags=re.M | re.S)
+          body = m.group(1).strip() if m else f"Daozai for macOS {tag} 正式发布。"
+
+          install_tip = f"""
+          ---
+
+          ### 安装说明（macOS 14+）
+          - **推荐**：下载 `Daozai-v{version}-macos-*.dmg`，双击打开后将 **Daozai.app** 拖入 **Applications（应用程序）** 文件夹。
+          - **免安装压缩包**：下载 `Daozai-v{version}-macos-*.zip`，解压后直接运行。
+          - **首次打开提示「已损坏 / 无法验证开发者」**：本开源版本暂未购买商业 Apple Developer ID 公证，可右键 App →「打开」，或在终端执行：
+            ```bash
+            xattr -cr /Applications/Daozai.app
+            ```
+          - **校验文件完整性**：下载 `SHA256SUMS.txt` 后运行 `shasum -a 256 -c SHA256SUMS.txt`。
+          - **网易云 / QQ 音乐 / 浏览器全局同步歌词（可选）**：运行 `brew install media-control` 即可自动生效。
+          """
+          print(body + "\n" + "\n".join(line[10:] if line.startswith("          ") else line for line in install_tip.splitlines()))
+          PYEOF
+          cat release-notes.md
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "岛仔 · Daozai for macOS $TAG" --notes-file release-notes.md
+            gh release upload "$TAG" build/dist/* --clobber
+          else
+            gh release create "$TAG" build/dist/* \
+              --title "岛仔 · Daozai for macOS $TAG" \
+              --notes-file release-notes.md
+          fi

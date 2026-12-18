@@ -37,31 +37,46 @@ public struct NativeVisualEffectView: NSViewRepresentable {
     }
 }
 
-/// Native macOS 26+ Apple Liquid Glass view backed by public `NSGlassEffectView`
-/// (with interactive glass response on macOS 27+).
-@available(macOS 26.0, *)
+/// Dynamically instantiates Apple's macOS 26+ `NSGlassEffectView` at runtime when present,
+/// so the codebase compiles cleanly on both Xcode 16 (macOS 15 SDK) and Xcode 26/27+.
 public struct NativeLiquidGlassView: NSViewRepresentable {
     public let cornerRadius: CGFloat
     public let tintColor: NSColor?
+
+    public static var isAvailableAtRuntime: Bool {
+        NSClassFromString("NSGlassEffectView") != nil
+    }
 
     public init(cornerRadius: CGFloat, tintColor: NSColor? = nil) {
         self.cornerRadius = cornerRadius
         self.tintColor = tintColor
     }
 
-    public func makeNSView(context: Context) -> NSGlassEffectView {
-        let view = NSGlassEffectView()
-        view.style = .clear
+    public func makeNSView(context: Context) -> NSView {
+        guard let glassClass = NSClassFromString("NSGlassEffectView") as? NSView.Type else {
+            let fallback = NSVisualEffectView()
+            fallback.material = .hudWindow
+            fallback.blendingMode = .behindWindow
+            fallback.state = .active
+            return fallback
+        }
+        let view = glassClass.init(frame: .zero)
         updateNSView(view, context: context)
         return view
     }
 
-    public func updateNSView(_ nsView: NSGlassEffectView, context: Context) {
-        nsView.style = .clear
-        nsView.cornerRadius = cornerRadius
-        nsView.tintColor = tintColor
-        if #available(macOS 27.0, *) {
-            nsView.effectIsInteractive = true
+    public func updateNSView(_ nsView: NSView, context: Context) {
+        guard let glassClass = NSClassFromString("NSGlassEffectView"),
+              nsView.isKind(of: glassClass)
+        else { return }
+        // NSGlassEffectViewStyleClear == 1
+        nsView.setValue(1, forKey: "style")
+        nsView.setValue(cornerRadius, forKey: "cornerRadius")
+        if let tintColor {
+            nsView.setValue(tintColor, forKey: "tintColor")
+        }
+        if nsView.responds(to: NSSelectorFromString("setEffectIsInteractive:")) {
+            nsView.setValue(true, forKey: "effectIsInteractive")
         }
     }
 }
@@ -158,7 +173,7 @@ public struct IslandSkinBackground: View {
                 case .liquidGlass:
                     if reduceTransparency {
                         Color(red: 24/255, green: 26/255, blue: 32/255)
-                    } else if #available(macOS 26.0, *), form == .capsule {
+                    } else if NativeLiquidGlassView.isAvailableAtRuntime, form == .capsule {
                         ZStack {
                             NativeLiquidGlassView(
                                 cornerRadius: isExpanded ? 26 : 15,
