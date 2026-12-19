@@ -90,6 +90,16 @@ public enum PreviewRenderer {
                 WeatherDayForecast(label: "周三", dateText: "12/23", high: 14, low: 5, wmoCode: 3, rainProbability: 15),
                 WeatherDayForecast(label: "周四", dateText: "12/24", high: 17, low: 6, wmoCode: 0, rainProbability: 5),
                 WeatherDayForecast(label: "周五", dateText: "12/25", high: 19, low: 8, wmoCode: 1, rainProbability: 10)
+            ],
+            hourly: [
+                WeatherHourForecast(timeISO: "2026-12-19T12:00", hour: 12, timeLabel: "12:00", temperature: 16, wmoCode: 1, isDay: true, rainProbability: 10),
+                WeatherHourForecast(timeISO: "2026-12-19T13:00", hour: 13, timeLabel: "13:00", temperature: 17, wmoCode: 0, isDay: true, rainProbability: 5),
+                WeatherHourForecast(timeISO: "2026-12-19T14:00", hour: 14, timeLabel: "14:00", temperature: 18, wmoCode: 1, isDay: true, rainProbability: 10),
+                WeatherHourForecast(timeISO: "2026-12-19T15:00", hour: 15, timeLabel: "15:00", temperature: 17, wmoCode: 2, isDay: true, rainProbability: 15),
+                WeatherHourForecast(timeISO: "2026-12-19T16:00", hour: 16, timeLabel: "16:00", temperature: 15, wmoCode: 2, isDay: true, rainProbability: 20),
+                WeatherHourForecast(timeISO: "2026-12-19T17:00", hour: 17, timeLabel: "17:00", temperature: 13, wmoCode: 1, isDay: true, rainProbability: 15),
+                WeatherHourForecast(timeISO: "2026-12-19T18:00", hour: 18, timeLabel: "18:00", temperature: 11, wmoCode: 0, isDay: false, rainProbability: 10),
+                WeatherHourForecast(timeISO: "2026-12-19T19:00", hour: 19, timeLabel: "19:00", temperature: 10, wmoCode: 0, isDay: false, rainProbability: 5)
             ]
         )
 
@@ -126,9 +136,13 @@ public enum PreviewRenderer {
         let t3 = cal.date(bySettingHour: 16, minute: 30, second: 0, of: now) ?? now
         vm.calendarAuthorized = true
         vm.calendarEvents = [
-            CalendarEventItem(title: "v0.3.0 视觉与交互评审", startDate: t1, endDate: t1.addingTimeInterval(3600), calendarName: "工作", colorHex: "#3EACF8"),
+            CalendarEventItem(title: "v0.5.0 时光岛与交互评审", startDate: t1, endDate: t1.addingTimeInterval(3600), calendarName: "工作", colorHex: "#3EACF8"),
             CalendarEventItem(title: "Apple Silicon 功耗采样联调", startDate: t2, endDate: t2.addingTimeInterval(2700), calendarName: "开发", colorHex: "#A288FF"),
             CalendarEventItem(title: "下午茶 & 散步休息", startDate: t3, endDate: t3.addingTimeInterval(1800), calendarName: "生活", colorHex: "#30D158")
+        ]
+        vm.todos = [
+            TodoItem(title: "检查 GitHub Actions 发版产物", repeatRule: .none),
+            TodoItem(title: "每小时喝一口水", repeatRule: .daily)
         ]
 
         // Pet singing state for showcase
@@ -307,11 +321,11 @@ private struct PagesShowcaseBoard: View {
 
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .lastTextBaseline) {
-                    Text("九大原生效率模块 · 统一等高卡片 × Apple Silicon 深度适配")
-                        .font(.system(size: 21, weight: .bold))
+                    Text("十大原生效率模块 · 统一等高卡片 × 时光之岛 × Apple Silicon")
+                        .font(.system(size: 20.5, weight: .bold))
                         .foregroundStyle(.white)
                     Spacer()
-                    Text("v0.4.0")
+                    Text("v0.5.0")
                         .font(.system(size: 13, weight: .bold, design: .rounded))
                         .foregroundStyle(DaozaiColors.cyan)
                         .padding(.horizontal, 10)
@@ -326,8 +340,8 @@ private struct PagesShowcaseBoard: View {
                 }
 
                 HStack(alignment: .top, spacing: 20) {
-                    pageTile(title: "当地天气 & 7 日温度曲线（Open-Meteo）", page: .weather, height: 240)
-                    calendarPreviewTile(height: 240)
+                    pageTile(title: "当地天气 · 太阳弧线 · 多城市快切", page: .weather, height: 240)
+                    pageTile(title: "时光之岛（12 小时天气 × 日程 × 待办融合轴）", page: .timeIsland, height: 240)
                 }
             }
             .padding(28)
@@ -372,6 +386,7 @@ private struct PagesShowcaseBoard: View {
                         case .music: MusicPageView(vm: vm, palette: palette)
                         case .performance: PerformancePageView(vm: vm, palette: palette)
                         case .weather: WeatherPageView(vm: vm, palette: palette)
+                        case .timeIsland: TimeIslandPageView(vm: vm, palette: palette)
                         case .calendar: CalendarPageView(vm: vm, palette: palette)
                         default: EmptyView()
                         }

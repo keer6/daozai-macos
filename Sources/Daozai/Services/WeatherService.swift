@@ -89,9 +89,11 @@ public final class WeatherService: @unchecked Sendable {
             URLQueryItem(name: "latitude", value: String(format: "%.4f", location.latitude)),
             URLQueryItem(name: "longitude", value: String(format: "%.4f", location.longitude)),
             URLQueryItem(name: "current", value: "temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m"),
+            URLQueryItem(name: "hourly", value: "temperature_2m,weather_code,precipitation_probability,is_day"),
             URLQueryItem(name: "daily", value: "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset,precipitation_probability_max"),
             URLQueryItem(name: "timezone", value: "auto"),
-            URLQueryItem(name: "forecast_days", value: "7")
+            URLQueryItem(name: "forecast_days", value: "7"),
+            URLQueryItem(name: "forecast_hours", value: "24")
         ]
         guard let url = comps.url else { throw WeatherError.invalidURL }
         let req = URLRequest(url: url, timeoutInterval: 10)
@@ -142,6 +144,27 @@ public final class WeatherService: @unchecked Sendable {
         let sunriseText = extractHHMM(resp.daily.sunrise?.first)
         let sunsetText = extractHHMM(resp.daily.sunset?.first)
 
+        var hourlyForecasts: [WeatherHourForecast] = []
+        if let h = resp.hourly {
+            let hCount = min(h.time.count, h.temperature2m.count, h.weatherCode.count)
+            for i in 0..<min(24, hCount) {
+                let iso = h.time[i]
+                let hhmm = extractHHMM(iso)
+                let hourNum = Int(hhmm.prefix(2)) ?? i
+                let isDay = (h.isDay?.indices.contains(i) == true) ? ((h.isDay?[i] ?? 1) != 0) : (6...18).contains(hourNum)
+                let rain = (h.precipitationProbability?.indices.contains(i) == true) ? (h.precipitationProbability?[i] ?? 0) : 0
+                hourlyForecasts.append(WeatherHourForecast(
+                    timeISO: iso,
+                    hour: hourNum,
+                    timeLabel: hhmm,
+                    temperature: h.temperature2m[i],
+                    wmoCode: h.weatherCode[i],
+                    isDay: isDay,
+                    rainProbability: rain
+                ))
+            }
+        }
+
         return WeatherSnapshot(
             cityName: location.name,
             temperature: resp.current.temperature2m,
@@ -153,6 +176,7 @@ public final class WeatherService: @unchecked Sendable {
             sunriseText: sunriseText,
             sunsetText: sunsetText,
             daily: dailyForecasts,
+            hourly: hourlyForecasts,
             updatedAt: Date(),
             isStale: false
         )
@@ -233,6 +257,23 @@ private struct OpenMeteoResponse: Decodable {
         }
     }
 
+    struct Hourly: Decodable {
+        let time: [String]
+        let temperature2m: [Double]
+        let weatherCode: [Int]
+        let precipitationProbability: [Int]?
+        let isDay: [Int]?
+
+        enum CodingKeys: String, CodingKey {
+            case time
+            case temperature2m = "temperature_2m"
+            case weatherCode = "weather_code"
+            case precipitationProbability = "precipitation_probability"
+            case isDay = "is_day"
+        }
+    }
+
     let current: Current
+    let hourly: Hourly?
     let daily: Daily
 }

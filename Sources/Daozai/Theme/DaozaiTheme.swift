@@ -34,6 +34,7 @@ public enum DaozaiColors {
         case .todo: return green
         case .calendar: return blue
         case .weather: return cyan
+        case .timeIsland: return yellow
         case .performance: return mint
         case .wireless: return cyan
         }

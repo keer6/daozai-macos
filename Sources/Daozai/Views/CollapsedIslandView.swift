@@ -127,6 +127,22 @@ public struct CollapsedIslandView: View {
                     .buttonStyle(.plain)
                 }
 
+                if vm.settings.showResidentBluetooth, let bt = vm.residentBluetoothDevices.first, let pct = bt.primaryBattery {
+                    Button { vm.openPage(.wireless) } label: {
+                        HStack(spacing: 2.5) {
+                            Image(systemName: bt.kind.sfSymbol)
+                                .font(.system(size: 9))
+                            Text("\(pct)%")
+                                .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+                        }
+                        .foregroundStyle(pct <= 20 ? DaozaiColors.orange : DaozaiColors.cyan)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .buttonStyle(.plain)
+                    .help("\(bt.name) · \(pct)%")
+                }
+
                 if showWave && vm.nowPlaying.isPlaying {
                     Button { vm.openPage(.music) } label: {
                         AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
@@ -243,6 +259,24 @@ public struct CollapsedIslandView: View {
                         .foregroundStyle(DaozaiColors.mint)
                 }
                 .buttonStyle(.plain)
+            }
+
+            if vm.settings.showResidentBluetooth {
+                ForEach(vm.residentBluetoothDevices.prefix(2)) { bt in
+                    if let pct = bt.primaryBattery {
+                        Button { vm.openPage(.wireless) } label: {
+                            HStack(spacing: 2.5) {
+                                Image(systemName: bt.kind.sfSymbol)
+                                    .font(.system(size: 9.5))
+                                Text("\(pct)%")
+                                    .font(.system(size: 10, weight: .semibold, design: .rounded).monospacedDigit())
+                            }
+                            .foregroundStyle(pct <= 20 ? DaozaiColors.orange : DaozaiColors.cyan)
+                        }
+                        .buttonStyle(.plain)
+                        .help("\(bt.name) · \(pct)%")
+                    }
+                }
             }
 
             if vm.nowPlaying.isPlaying {

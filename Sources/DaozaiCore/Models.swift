@@ -63,6 +63,7 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
     case todo
     case calendar
     case weather
+    case timeIsland
     case performance
     case wireless
 
@@ -77,6 +78,7 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
         case .todo: return "待办"
         case .calendar: return "今日"
         case .weather: return "当地"
+        case .timeIsland: return "时光"
         case .performance: return "系统"
         case .wireless: return "无线"
         }
@@ -91,6 +93,7 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
         case .todo: return "清单"
         case .calendar: return "日程"
         case .weather: return "天气"
+        case .timeIsland: return "之岛"
         case .performance: return "性能"
         case .wireless: return "设备"
         }
@@ -105,6 +108,7 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
         case .todo: return "待办"
         case .calendar: return "日程"
         case .weather: return "天气"
+        case .timeIsland: return "时光岛"
         case .performance: return "性能"
         case .wireless: return "蓝牙"
         }
@@ -119,20 +123,19 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
         case .todo: return "checklist"
         case .calendar: return "calendar"
         case .weather: return "cloud.sun.fill"
+        case .timeIsland: return "sun.and.horizon.fill"
         case .performance: return "gauge.with.dots.needle.67percent"
         case .wireless: return "airpodspro"
         }
     }
 
-    /// Uniform fixed expanded dimensions (logical points) so flipping between all 9 pages has zero width/height jump.
+    /// Uniform fixed expanded dimensions (logical points) so flipping between all 10 pages has zero width/height jump.
     public static let unifiedExpandedSize = CGSize(width: 464, height: 232)
 
     /// Per-page adaptive expanded dimensions (used when the user opts out of uniform fixed sizing).
     public var expandedSize: CGSize {
         switch self {
-        case .weather:
-            return CGSize(width: 464, height: 232)
-        case .calendar:
+        case .weather, .calendar, .timeIsland:
             return CGSize(width: 464, height: 232)
         case .performance:
             return CGSize(width: 464, height: 224)
@@ -183,6 +186,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var showResidentWeather: Bool = true
     public var showResidentPerformance: Bool = false
     public var showResidentLunar: Bool = false
+    public var showResidentBluetooth: Bool = false
     public var excludeFromCapture: Bool = false
     public var clipboardEnabled: Bool = true
     public var hoverToExpand: Bool = true
@@ -194,10 +198,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var autoHideInFullscreen: Bool = true
     public var autoCheckUpdates: Bool = true
     public var brightnessHUDEnabled: Bool = true
+    public var inputSourceHUDEnabled: Bool = true
     public var bluetoothConnectToast: Bool = true
+    public var bluetoothLowBatteryAlert: Bool = true
     public var upcomingEventAlertMinutes: Int = 5
 
+    public var pageOrder: [IslandPage] = IslandPage.allCases
     public var enabledPages: [IslandPage] = IslandPage.allCases
+    public var hasMigratedTimeIsland: Bool = true
 
     // Focus
     public var focusMinutes: Int = 25
@@ -213,6 +221,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     // Weather
     public var weatherCity: String = ""
+    public var savedWeatherCities: [String] = []
 
     // Lyrics
     public var lyricsOffsetSeconds: Double = 0.0
@@ -235,6 +244,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         showResidentWeather = (try? c.decodeIfPresent(Bool.self, forKey: .showResidentWeather)) ?? d.showResidentWeather
         showResidentPerformance = (try? c.decodeIfPresent(Bool.self, forKey: .showResidentPerformance)) ?? d.showResidentPerformance
         showResidentLunar = (try? c.decodeIfPresent(Bool.self, forKey: .showResidentLunar)) ?? d.showResidentLunar
+        showResidentBluetooth = (try? c.decodeIfPresent(Bool.self, forKey: .showResidentBluetooth)) ?? d.showResidentBluetooth
         excludeFromCapture = (try? c.decodeIfPresent(Bool.self, forKey: .excludeFromCapture)) ?? d.excludeFromCapture
         clipboardEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .clipboardEnabled)) ?? d.clipboardEnabled
         hoverToExpand = (try? c.decodeIfPresent(Bool.self, forKey: .hoverToExpand)) ?? d.hoverToExpand
@@ -251,9 +261,30 @@ public struct AppSettings: Codable, Equatable, Sendable {
         autoHideInFullscreen = (try? c.decodeIfPresent(Bool.self, forKey: .autoHideInFullscreen)) ?? d.autoHideInFullscreen
         autoCheckUpdates = (try? c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates)) ?? d.autoCheckUpdates
         brightnessHUDEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .brightnessHUDEnabled)) ?? d.brightnessHUDEnabled
+        inputSourceHUDEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .inputSourceHUDEnabled)) ?? d.inputSourceHUDEnabled
         bluetoothConnectToast = (try? c.decodeIfPresent(Bool.self, forKey: .bluetoothConnectToast)) ?? d.bluetoothConnectToast
+        bluetoothLowBatteryAlert = (try? c.decodeIfPresent(Bool.self, forKey: .bluetoothLowBatteryAlert)) ?? d.bluetoothLowBatteryAlert
         upcomingEventAlertMinutes = (try? c.decodeIfPresent(Int.self, forKey: .upcomingEventAlertMinutes)) ?? d.upcomingEventAlertMinutes
-        enabledPages = (try? c.decodeIfPresent([IslandPage].self, forKey: .enabledPages)) ?? d.enabledPages
+
+        var decodedOrder = (try? c.decodeIfPresent([IslandPage].self, forKey: .pageOrder)) ?? IslandPage.allCases
+        for p in IslandPage.allCases where !decodedOrder.contains(p) {
+            decodedOrder.append(p)
+        }
+        pageOrder = decodedOrder
+
+        var decodedEnabled = (try? c.decodeIfPresent([IslandPage].self, forKey: .enabledPages)) ?? d.enabledPages
+        let migrated = (try? c.decodeIfPresent(Bool.self, forKey: .hasMigratedTimeIsland)) ?? false
+        if !migrated && !decodedEnabled.contains(.timeIsland) {
+            if let weatherIdx = decodedEnabled.firstIndex(of: .weather) {
+                decodedEnabled.insert(.timeIsland, at: weatherIdx + 1)
+            } else {
+                decodedEnabled.append(.timeIsland)
+            }
+        }
+        hasMigratedTimeIsland = true
+        enabledPages = decodedOrder.filter { decodedEnabled.contains($0) }
+        if enabledPages.isEmpty { enabledPages = [.music] }
+
         focusMinutes = (try? c.decodeIfPresent(Int.self, forKey: .focusMinutes)) ?? d.focusMinutes
         breakMinutes = (try? c.decodeIfPresent(Int.self, forKey: .breakMinutes)) ?? d.breakMinutes
         waterGoalML = (try? c.decodeIfPresent(Int.self, forKey: .waterGoalML)) ?? d.waterGoalML
@@ -263,6 +294,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         standReminderMinutes = (try? c.decodeIfPresent(Int.self, forKey: .standReminderMinutes)) ?? d.standReminderMinutes
         standReminderEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .standReminderEnabled)) ?? d.standReminderEnabled
         weatherCity = (try? c.decodeIfPresent(String.self, forKey: .weatherCity)) ?? d.weatherCity
+        savedWeatherCities = (try? c.decodeIfPresent([String].self, forKey: .savedWeatherCities)) ?? d.savedWeatherCities
         lyricsOffsetSeconds = (try? c.decodeIfPresent(Double.self, forKey: .lyricsOffsetSeconds)) ?? d.lyricsOffsetSeconds
     }
 }
@@ -628,6 +660,39 @@ public struct WeatherDayForecast: Codable, Identifiable, Equatable, Sendable {
     }
 }
 
+public struct WeatherHourForecast: Codable, Identifiable, Equatable, Sendable {
+    public var id: String { timeISO }
+    public var timeISO: String
+    public var hour: Int
+    public var timeLabel: String
+    public var temperature: Double
+    public var wmoCode: Int
+    public var isDay: Bool
+    public var rainProbability: Int
+
+    public init(
+        timeISO: String,
+        hour: Int,
+        timeLabel: String,
+        temperature: Double,
+        wmoCode: Int,
+        isDay: Bool,
+        rainProbability: Int
+    ) {
+        self.timeISO = timeISO
+        self.hour = hour
+        self.timeLabel = timeLabel
+        self.temperature = temperature
+        self.wmoCode = wmoCode
+        self.isDay = isDay
+        self.rainProbability = rainProbability
+    }
+
+    public var conditionKind: WeatherConditionKind {
+        WeatherConditionKind.from(wmoCode: wmoCode, isDay: isDay)
+    }
+}
+
 public struct WeatherSnapshot: Codable, Equatable, Sendable {
     public var cityName: String
     public var temperature: Double
@@ -639,6 +704,7 @@ public struct WeatherSnapshot: Codable, Equatable, Sendable {
     public var sunriseText: String
     public var sunsetText: String
     public var daily: [WeatherDayForecast]
+    public var hourly: [WeatherHourForecast]
     public var updatedAt: Date
     public var isStale: Bool
 
@@ -653,6 +719,7 @@ public struct WeatherSnapshot: Codable, Equatable, Sendable {
         sunriseText: String,
         sunsetText: String,
         daily: [WeatherDayForecast],
+        hourly: [WeatherHourForecast] = [],
         updatedAt: Date = Date(),
         isStale: Bool = false
     ) {
@@ -666,8 +733,26 @@ public struct WeatherSnapshot: Codable, Equatable, Sendable {
         self.sunriseText = sunriseText
         self.sunsetText = sunsetText
         self.daily = daily
+        self.hourly = hourly
         self.updatedAt = updatedAt
         self.isStale = isStale
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        cityName = try c.decode(String.self, forKey: .cityName)
+        temperature = try c.decode(Double.self, forKey: .temperature)
+        apparentTemperature = try c.decode(Double.self, forKey: .apparentTemperature)
+        humidity = try c.decode(Int.self, forKey: .humidity)
+        windSpeedKmh = try c.decode(Double.self, forKey: .windSpeedKmh)
+        wmoCode = try c.decode(Int.self, forKey: .wmoCode)
+        isDay = try c.decode(Bool.self, forKey: .isDay)
+        sunriseText = try c.decode(String.self, forKey: .sunriseText)
+        sunsetText = try c.decode(String.self, forKey: .sunsetText)
+        daily = (try? c.decodeIfPresent([WeatherDayForecast].self, forKey: .daily)) ?? []
+        hourly = (try? c.decodeIfPresent([WeatherHourForecast].self, forKey: .hourly)) ?? []
+        updatedAt = (try? c.decodeIfPresent(Date.self, forKey: .updatedAt)) ?? Date()
+        isStale = (try? c.decodeIfPresent(Bool.self, forKey: .isStale)) ?? false
     }
 
     public var conditionKind: WeatherConditionKind {
@@ -676,6 +761,55 @@ public struct WeatherSnapshot: Codable, Equatable, Sendable {
 
     public var conditionText: String {
         WeatherConditionKind.describe(wmoCode: wmoCode)
+    }
+}
+
+public struct SolarArcState: Equatable, Sendable {
+    /// Progress across daylight (0 = sunrise, 0.5 = solar noon, 1 = sunset; clamped 0..1)
+    public var progress: Double
+    public var isDaytime: Bool
+    public var daylightDurationText: String
+    public var statusText: String
+
+    public init(progress: Double, isDaytime: Bool, daylightDurationText: String, statusText: String) {
+        self.progress = progress
+        self.isDaytime = isDaytime
+        self.daylightDurationText = daylightDurationText
+        self.statusText = statusText
+    }
+}
+
+public enum SolarArcCalculator {
+    public static func parseMinutes(_ hhmm: String) -> Int? {
+        let parts = hhmm.split(separator: ":")
+        guard parts.count >= 2, let h = Int(parts[0]), let m = Int(parts[1]),
+              (0...23).contains(h), (0...59).contains(m)
+        else { return nil }
+        return h * 60 + m
+    }
+
+    public static func compute(sunrise: String, sunset: String, now: Date = Date(), calendar: Calendar = .current) -> SolarArcState {
+        let sr = parseMinutes(sunrise) ?? (6 * 60 + 30)
+        let ss = parseMinutes(sunset) ?? (18 * 60)
+        let span = max(60, ss - sr)
+        let nowMin = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
+
+        let durH = span / 60
+        let durM = span % 60
+        let durText = "日照 \(durH)小时\(durM)分"
+
+        if nowMin < sr {
+            let diff = sr - nowMin
+            let status = diff >= 60 ? "距日出 \(diff / 60)h \(diff % 60)m" : "距日出 \(diff) 分钟"
+            return SolarArcState(progress: 0, isDaytime: false, daylightDurationText: durText, statusText: status)
+        } else if nowMin > ss {
+            return SolarArcState(progress: 1, isDaytime: false, daylightDurationText: durText, statusText: "今日已日落")
+        } else {
+            let prog = Double(nowMin - sr) / Double(span)
+            let left = ss - nowMin
+            let status = left >= 60 ? "距日落 \(left / 60)h \(left % 60)m" : "距日落 \(left) 分钟"
+            return SolarArcState(progress: max(0, min(1, prog)), isDaytime: true, daylightDurationText: durText, statusText: status)
+        }
     }
 }
 
@@ -1093,5 +1227,59 @@ public struct AudioOutputDevice: Identifiable, Equatable, Sendable {
         self.name = name
         self.isDefault = isDefault
         self.transportKind = transportKind
+    }
+}
+
+// MARK: - Input Source (Keyboard Language) Classifier
+
+public struct InputSourceInfo: Equatable, Sendable {
+    public var sourceID: String
+    public var shortBadge: String
+    public var displayName: String
+    public var accentHex: String
+
+    public init(sourceID: String, shortBadge: String, displayName: String, accentHex: String) {
+        self.sourceID = sourceID
+        self.shortBadge = shortBadge
+        self.displayName = displayName
+        self.accentHex = accentHex
+    }
+}
+
+public enum InputSourceClassifier {
+    public static func classify(sourceID: String, localizedName: String) -> InputSourceInfo {
+        let idLow = sourceID.lowercased()
+        let nameLow = localizedName.lowercased()
+
+        if idLow.contains("pinyin") || idLow.contains("scim") || idLow.contains("squirrel")
+            || idLow.contains("sogou") || idLow.contains("wetype") || idLow.contains("baidu")
+            || idLow.contains("rime") || idLow.contains("shuangpin") || idLow.contains("wubi")
+            || nameLow.contains("拼音") || nameLow.contains("五笔") || nameLow.contains("中文")
+            || nameLow.contains("搜狗") || nameLow.contains("微信输入") || nameLow.contains("鼠须管") {
+            let label = localizedName.isEmpty ? "中文输入" : localizedName
+            return InputSourceInfo(sourceID: sourceID, shortBadge: "拼", displayName: label, accentHex: "#FD685C")
+        }
+
+        if idLow.contains("tcim") || idLow.contains("zhuyin") || idLow.contains("cangjie") || nameLow.contains("注音") || nameLow.contains("倉頡") {
+            let label = localizedName.isEmpty ? "繁體中文" : localizedName
+            return InputSourceInfo(sourceID: sourceID, shortBadge: "繁", displayName: label, accentHex: "#FD685C")
+        }
+
+        if idLow.contains("kotoeri") || idLow.contains("japanese") || nameLow.contains("日本語") || nameLow.contains("ひらがな") {
+            let label = localizedName.isEmpty ? "日本語" : localizedName
+            return InputSourceInfo(sourceID: sourceID, shortBadge: "あ", displayName: label, accentHex: "#A288FF")
+        }
+
+        if idLow.contains("korean") || idLow.contains("hangul") || nameLow.contains("한국어") {
+            let label = localizedName.isEmpty ? "한국어" : localizedName
+            return InputSourceInfo(sourceID: sourceID, shortBadge: "한", displayName: label, accentHex: "#30D158")
+        }
+
+        if idLow.contains("abc") || idLow.contains(".us") || idLow.contains("british") || nameLow == "abc" || nameLow == "u.s." {
+            return InputSourceInfo(sourceID: sourceID, shortBadge: "ABC", displayName: localizedName.isEmpty ? "英文输入" : localizedName, accentHex: "#3EACF8")
+        }
+
+        let short = String(localizedName.prefix(3)).isEmpty ? "KB" : String(localizedName.prefix(3))
+        return InputSourceInfo(sourceID: sourceID, shortBadge: short, displayName: localizedName.isEmpty ? sourceID : localizedName, accentHex: "#3EACF8")
     }
 }

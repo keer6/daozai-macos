@@ -12,6 +12,7 @@ import DaozaiCore
 public final class SystemEventMonitor {
     public var onVolumeChanged: ((Double, Bool) -> Void)?
     public var onBrightnessChanged: ((Double) -> Void)?
+    public var onInputSourceChanged: ((InputSourceInfo) -> Void)?
     public var onCapsLockChanged: ((Bool) -> Void)?
     public var onNetworkChanged: ((Bool, String) -> Void)?
     public var onBatteryChanged: ((Int?, Bool, Bool) -> Void)? // percent, isCharging, chargingStateChanged
@@ -20,6 +21,7 @@ public final class SystemEventMonitor {
     public private(set) var volume: Double = 0.5
     public private(set) var isMuted: Bool = false
     public private(set) var brightness: Double? = nil
+    public private(set) var inputSource: InputSourceInfo? = nil
     public private(set) var capsLockOn: Bool = false
     public private(set) var networkConnected: Bool = true
     public private(set) var networkKind: String = "Wi-Fi"
@@ -38,6 +40,7 @@ public final class SystemEventMonitor {
         volume = initialVol.0
         isMuted = initialVol.1
         brightness = brightnessReader.readMainBrightness()
+        inputSource = Self.readCurrentInputSource()
         capsLockOn = NSEvent.modifierFlags.contains(.capsLock)
         let initialBat = Self.readBattery()
         batteryPercent = initialBat.0
@@ -47,6 +50,7 @@ public final class SystemEventMonitor {
     public func start() {
         startNetworkMonitor()
         startLockMonitor()
+        startInputSourceMonitor()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 0.45, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.pollTick()
@@ -76,6 +80,36 @@ public final class SystemEventMonitor {
                 self?.onScreenLockChanged?(false)
             }
         }
+    }
+
+    private func startInputSourceMonitor() {
+        let dnc = DistributedNotificationCenter.default()
+        let name = NSNotification.Name(rawValue: kTISNotifySelectedKeyboardInputSourceChanged as String)
+        dnc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.checkInputSourceChange()
+            }
+        }
+    }
+
+    private func checkInputSourceChange() {
+        guard let next = Self.readCurrentInputSource() else { return }
+        if next.sourceID != inputSource?.sourceID {
+            inputSource = next
+            if initialized {
+                onInputSourceChanged?(next)
+            }
+        }
+    }
+
+    public static func readCurrentInputSource() -> InputSourceInfo? {
+        guard let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue() else { return nil }
+        let idPtr = TISGetInputSourceProperty(source, kTISPropertyInputSourceID)
+        let namePtr = TISGetInputSourceProperty(source, kTISPropertyLocalizedName)
+        let sourceID = idPtr.map { Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String } ?? ""
+        let localizedName = namePtr.map { Unmanaged<CFString>.fromOpaque($0).takeUnretainedValue() as String } ?? ""
+        guard !sourceID.isEmpty else { return nil }
+        return InputSourceClassifier.classify(sourceID: sourceID, localizedName: localizedName)
     }
 
     private func startNetworkMonitor() {
@@ -125,7 +159,8 @@ public final class SystemEventMonitor {
             }
         }
 
-        // 2. Caps Lock
+        // 2. Input Source (fallback check) & Caps Lock
+        checkInputSourceChange()
         let caps = NSEvent.modifierFlags.contains(.capsLock)
         if caps != capsLockOn {
             capsLockOn = caps

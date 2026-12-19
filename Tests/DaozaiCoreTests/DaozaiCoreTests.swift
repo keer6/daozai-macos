@@ -209,4 +209,46 @@ struct DaozaiCoreTests {
         #expect(img.isImage)
         #expect(img.detectedCode == nil)
     }
+
+    @Test("Input source classifier distinguishes Chinese, English, Japanese, and Korean")
+    func inputSourceClassifier() {
+        let zh = InputSourceClassifier.classify(sourceID: "com.apple.inputmethod.SCIM.ITABC", localizedName: "简体拼音")
+        #expect(zh.shortBadge == "拼")
+
+        let en = InputSourceClassifier.classify(sourceID: "com.apple.keylayout.ABC", localizedName: "ABC")
+        #expect(en.shortBadge == "ABC")
+
+        let jp = InputSourceClassifier.classify(sourceID: "com.apple.inputmethod.Kotoeri.RomajiTyping.Japanese", localizedName: "日本語")
+        #expect(jp.shortBadge == "あ")
+
+        let kr = InputSourceClassifier.classify(sourceID: "com.apple.inputmethod.Korean.2SetKorean", localizedName: "한국어")
+        #expect(kr.shortBadge == "한")
+    }
+
+    @Test("Solar arc calculator computes progress and daylight duration")
+    func solarArcCalculator() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 8 * 3600)!
+        let noon = cal.date(from: DateComponents(year: 2026, month: 12, day: 19, hour: 12, minute: 0))!
+        let state = SolarArcCalculator.compute(sunrise: "06:00", sunset: "18:00", now: noon, calendar: cal)
+        #expect(state.isDaytime)
+        #expect(abs(state.progress - 0.5) < 0.01)
+        #expect(state.daylightDurationText == "日照 12小时0分")
+
+        let night = cal.date(from: DateComponents(year: 2026, month: 12, day: 19, hour: 21, minute: 0))!
+        let nightState = SolarArcCalculator.compute(sunrise: "06:00", sunset: "18:00", now: night, calendar: cal)
+        #expect(!nightState.isDaytime)
+        #expect(nightState.progress == 1.0)
+    }
+
+    @Test("Legacy settings auto-migrate Time Island into pageOrder and enabledPages")
+    func legacySettingsMigrateTimeIsland() throws {
+        let legacyJSON = #"{"enabledPages":["music","weather"]}"#
+        let data = try #require(legacyJSON.data(using: .utf8))
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
+        #expect(decoded.pageOrder.contains(.timeIsland))
+        #expect(decoded.enabledPages.contains(.timeIsland))
+        #expect(decoded.inputSourceHUDEnabled == true)
+        #expect(decoded.bluetoothLowBatteryAlert == true)
+    }
 }

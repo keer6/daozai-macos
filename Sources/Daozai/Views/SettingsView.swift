@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import DaozaiCore
 
 public struct SettingsView: View {
@@ -7,6 +8,7 @@ public struct SettingsView: View {
     @State private var selectedTab: SettingsTab = .appearance
     @State private var cityDraft: String = ""
     @State private var loginItemEnabled: Bool = LoginItemService.isEnabled
+    @State private var draggingPage: IslandPage? = nil
 
     public enum SettingsTab: String, CaseIterable, Identifiable {
         case appearance = "外观与位置"
@@ -270,17 +272,21 @@ public struct SettingsView: View {
             Text("页面与常驻栏")
                 .font(.title3.bold())
 
-            GroupBox("收起状态常驻显示") {
+            GroupBox("收起状态常驻与系统 HUD") {
                 VStack(alignment: .leading, spacing: 8) {
                     Toggle("显示岛仔宠物伙伴", isOn: $vm.settings.showPet)
                     Toggle("24 小时制时钟", isOn: $vm.settings.use24HourClock)
                     Toggle("常驻显示农历日期", isOn: $vm.settings.showResidentLunar)
                     Toggle("常驻显示当前天气", isOn: $vm.settings.showResidentWeather)
                     Toggle("常驻显示 CPU 占用", isOn: $vm.settings.showResidentPerformance)
+                    Toggle("常驻显示蓝牙外设电量（收起态）", isOn: $vm.settings.showResidentBluetooth)
                     Toggle("播放音乐时显示岛上单行歌词", isOn: $vm.settings.showIslandLyrics)
+                    Divider()
                     Toggle("摄像头 / 麦克风占用指示灯", isOn: $vm.settings.privacyIndicatorsEnabled)
+                    Toggle("切换中 / 英文输入法时显示岛上 HUD 轻提示", isOn: $vm.settings.inputSourceHUDEnabled)
                     Toggle("调节屏幕亮度时显示岛上 HUD 进度条", isOn: $vm.settings.brightnessHUDEnabled)
                     Toggle("蓝牙外设 / 耳机连接时弹出灵动提示", isOn: $vm.settings.bluetoothConnectToast)
+                    Toggle("蓝牙外设低电量（≤20%）弹窗提醒充电", isOn: $vm.settings.bluetoothLowBatteryAlert)
                 }
                 .padding(6)
             }
@@ -312,33 +318,93 @@ public struct SettingsView: View {
                 .padding(6)
             }
 
-            GroupBox("启用的功能页面") {
-                VStack(spacing: 6) {
-                    ForEach(IslandPage.allCases) { page in
+            GroupBox {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("按住行拖动或点击 ↑ / ↓ 调整翻页顺序")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("恢复默认顺序") {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                vm.resetPageOrder()
+                            }
+                        }
+                        .controlSize(.mini)
+                    }
+                    Divider()
+
+                    let ordered = vm.settings.pageOrder
+                    ForEach(Array(ordered.enumerated()), id: \.element.id) { idx, page in
                         let enabled = vm.settings.enabledPages.contains(page)
-                        HStack {
+                        HStack(spacing: 8) {
+                            Image(systemName: "line.3.horizontal")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.tertiary)
+                                .frame(width: 14)
+
                             Image(systemName: page.symbolName)
                                 .foregroundStyle(DaozaiColors.accent(for: page))
-                                .frame(width: 20)
+                                .frame(width: 18)
+
                             Text(page.titlePrefix + page.titleAccent)
+                                .font(.system(size: 12.5, weight: enabled ? .medium : .regular))
+                                .foregroundStyle(enabled ? .primary : .secondary)
+
                             Spacer()
+
+                            HStack(spacing: 2) {
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.16)) {
+                                        vm.movePage(page, by: -1)
+                                    }
+                                } label: {
+                                    Image(systemName: "chevron.up")
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .frame(width: 20, height: 18)
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(idx == 0)
+
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.16)) {
+                                        vm.movePage(page, by: 1)
+                                    }
+                                } label: {
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .frame(width: 20, height: 18)
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(idx == ordered.count - 1)
+                            }
+
                             Toggle("", isOn: Binding(
                                 get: { enabled },
-                                set: { on in
-                                    if on {
-                                        if !vm.settings.enabledPages.contains(page) {
-                                            vm.settings.enabledPages.append(page)
-                                        }
-                                    } else if vm.settings.enabledPages.count > 1 {
-                                        vm.settings.enabledPages.removeAll { $0 == page }
-                                    }
-                                }
+                                set: { on in vm.togglePageEnabled(page, enabled: on) }
                             ))
                             .labelsHidden()
                         }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 3.5)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(draggingPage == page ? Color.accentColor.opacity(0.14) : Color.clear)
+                        )
+                        .onDrag {
+                            draggingPage = page
+                            return NSItemProvider(object: page.rawValue as NSString)
+                        }
+                        .onDrop(of: [.plainText], delegate: PageReorderDropDelegate(
+                            targetPage: page,
+                            draggingPage: $draggingPage,
+                            vm: vm
+                        ))
                     }
                 }
                 .padding(6)
+            } label: {
+                Text("启用的功能页面与排序")
             }
         }
     }
@@ -408,15 +474,41 @@ public struct SettingsView: View {
                         TextField("输入城市名（中英文均可，留空则自动定位）", text: $cityDraft)
                             .textFieldStyle(.roundedBorder)
                             .onSubmit { applyCity() }
-                        Button("保存并刷新") { applyCity() }
+                        Button("添加并切换") { applyCity() }
                         Button("自动定位") {
                             cityDraft = ""
-                            vm.settings.weatherCity = ""
-                            vm.refreshWeather()
+                            vm.selectWeatherCity("")
+                        }
+                    }
+                    if !vm.settings.savedWeatherCities.isEmpty {
+                        HStack(spacing: 6) {
+                            Text("常用城市：")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            ForEach(vm.settings.savedWeatherCities, id: \.self) { city in
+                                HStack(spacing: 3) {
+                                    Button(city) {
+                                        cityDraft = city
+                                        vm.selectWeatherCity(city)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .font(.caption.weight(vm.settings.weatherCity == city ? .bold : .regular))
+                                    Button {
+                                        vm.removeSavedWeatherCity(city)
+                                    } label: {
+                                        Image(systemName: "xmark")
+                                            .font(.system(size: 8, weight: .bold))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2.5)
+                                .background(Capsule().fill(vm.settings.weatherCity == city ? Color.accentColor.opacity(0.22) : Color.secondary.opacity(0.12)))
+                            }
                         }
                     }
                     if let w = vm.weather {
-                        Text("当前已加载：\(w.cityName) · \(w.conditionText) \(Int(round(w.temperature)))°")
+                        Text("当前已加载：\(w.cityName) · \(w.conditionText) \(Int(round(w.temperature)))°（在岛上点击城市名也可快速切换，点日出/日落卡看太阳弧线）")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -641,7 +733,35 @@ public struct SettingsView: View {
     }
 
     private func applyCity() {
-        vm.settings.weatherCity = cityDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-        vm.refreshWeather()
+        let trimmed = cityDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            vm.selectWeatherCity("")
+        } else {
+            vm.addAndSelectWeatherCity(trimmed)
+        }
+    }
+}
+
+private struct PageReorderDropDelegate: DropDelegate {
+    let targetPage: IslandPage
+    @Binding var draggingPage: IslandPage?
+    let vm: DaozaiViewModel
+
+    func dropEntered(info: DropInfo) {
+        guard let draggingPage, draggingPage != targetPage,
+              let targetIdx = vm.settings.pageOrder.firstIndex(of: targetPage)
+        else { return }
+        withAnimation(.easeInOut(duration: 0.16)) {
+            vm.movePage(draggingPage, toIndex: targetIdx)
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingPage = nil
+        return true
     }
 }

@@ -5,23 +5,50 @@ public struct WeatherPageView: View {
     @ObservedObject var vm: DaozaiViewModel
     let palette: SkinPalette
 
+    @State private var showSolarArc = false
+    @State private var showCitySwitcher = false
+    @State private var newCityDraft = ""
+
     public var body: some View {
-        if let weather = vm.weather {
-            weatherBody(weather)
-        } else {
-            VStack(spacing: 8) {
-                if vm.weatherLoading {
-                    ProgressView().controlSize(.small)
-                    Text("正在获取 Open-Meteo 天气…")
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(palette.secondaryText)
+        ZStack {
+            Group {
+                if let weather = vm.weather {
+                    if showSolarArc {
+                        solarArcBody(weather)
+                    } else {
+                        weatherBody(weather)
+                    }
                 } else {
-                    Image(systemName: "cloud.sun")
-                        .font(.system(size: 24))
-                        .foregroundStyle(palette.dimText)
-                    Text(vm.weatherError ?? "暂未获取天气")
-                        .font(.system(size: 11))
-                        .foregroundStyle(palette.secondaryText)
+                    emptyWeatherState
+                }
+            }
+            .opacity(showCitySwitcher ? 0.14 : 1.0)
+            .allowsHitTesting(!showCitySwitcher)
+
+            if showCitySwitcher {
+                citySwitcherOverlay
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
+        .animation(.easeInOut(duration: 0.18), value: showSolarArc)
+        .animation(.easeInOut(duration: 0.18), value: showCitySwitcher)
+    }
+
+    private var emptyWeatherState: some View {
+        VStack(spacing: 8) {
+            if vm.weatherLoading {
+                ProgressView().controlSize(.small)
+                Text("正在获取 Open-Meteo 天气…")
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(palette.secondaryText)
+            } else {
+                Image(systemName: "cloud.sun")
+                    .font(.system(size: 24))
+                    .foregroundStyle(palette.dimText)
+                Text(vm.weatherError ?? "暂未获取天气")
+                    .font(.system(size: 11))
+                    .foregroundStyle(palette.secondaryText)
+                HStack(spacing: 8) {
                     Button("刷新天气") { vm.refreshWeather() }
                         .buttonStyle(.plain)
                         .font(.system(size: 11, weight: .semibold))
@@ -29,10 +56,20 @@ public struct WeatherPageView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 4)
                         .background(Capsule().fill(DaozaiColors.blue))
+
+                    Button("切换城市") {
+                        showCitySwitcher = true
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(palette.primaryText)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(palette.buttonBackground))
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func weatherBody(_ w: WeatherSnapshot) -> some View {
@@ -40,7 +77,7 @@ public struct WeatherPageView: View {
         let todayLo = w.daily.first.map { Int(round($0.low)) } ?? Int(round(w.temperature))
 
         return VStack(spacing: 5) {
-            // Top half: Hero temperature on left + 2x2 metric cards on right (matching Daozai screenshot!)
+            // Top half: Hero temperature on left + 2x2 metric cards on right
             HStack(spacing: 10) {
                 HStack(spacing: 9) {
                     Image(systemName: w.conditionKind.sfSymbol)
@@ -61,11 +98,22 @@ public struct WeatherPageView: View {
                                 .foregroundStyle(palette.secondaryText)
                         }
                         HStack(spacing: 4) {
-                            Image(systemName: "mappin.and.ellipse")
-                                .font(.system(size: 9))
-                            Text(w.cityName)
-                                .font(.system(size: 10.5))
-                                .lineLimit(1)
+                            Button {
+                                showCitySwitcher = true
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "mappin.and.ellipse")
+                                        .font(.system(size: 9))
+                                    Text(w.cityName)
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .lineLimit(1)
+                                    Image(systemName: "chevron.down")
+                                        .font(.system(size: 7.5, weight: .bold))
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .help("点击快速切换或添加城市")
+
                             Button { vm.refreshWeather() } label: {
                                 Image(systemName: vm.weatherLoading ? "hourglass" : "arrow.clockwise")
                                     .font(.system(size: 9))
@@ -78,7 +126,7 @@ public struct WeatherPageView: View {
                 }
                 .frame(width: 170, alignment: .leading)
 
-                // 2x2 Detail Pills
+                // 2x2 Detail Pills (Sun card clickable for Solar Arc!)
                 VStack(spacing: 5) {
                     HStack(spacing: 5) {
                         metricCard(icon: "thermometer.medium", iconColor: DaozaiColors.orange, title: "体感", value: "\(Int(round(w.apparentTemperature)))°")
@@ -86,7 +134,13 @@ public struct WeatherPageView: View {
                     }
                     HStack(spacing: 5) {
                         metricCard(icon: "wind", iconColor: DaozaiColors.cyan, title: "风速", value: "\(Int(round(w.windSpeedKmh))) km/h")
-                        sunCard(sunrise: w.sunriseText, sunset: w.sunsetText)
+                        Button {
+                            showSolarArc = true
+                        } label: {
+                            sunCard(sunrise: w.sunriseText, sunset: w.sunsetText)
+                        }
+                        .buttonStyle(.plain)
+                        .help("点击查看日出日落太阳弧线")
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -113,7 +167,7 @@ public struct WeatherPageView: View {
                                 Text("\(Int(round(day.high)))°")
                                     .font(.system(size: 10, weight: .semibold, design: .rounded))
                                     .foregroundStyle(palette.primaryText)
-                                Spacer().frame(height: 17) // room for sparkline
+                                Spacer().frame(height: 17)
                                 Text("\(Int(round(day.low)))°")
                                     .font(.system(size: 9, design: .rounded))
                                     .foregroundStyle(palette.secondaryText)
@@ -127,7 +181,6 @@ public struct WeatherPageView: View {
                         }
                     }
 
-                    // Dual high/low sparkline overlay
                     TemperatureSparkline(days: Array(w.daily.prefix(7)))
                         .frame(height: 17)
                         .padding(.horizontal, 22)
@@ -137,6 +190,196 @@ public struct WeatherPageView: View {
             }
         }
         .padding(.horizontal, 4)
+    }
+
+    // MARK: - Solar Arc Sunrise/Sunset View
+
+    private func solarArcBody(_ w: WeatherSnapshot) -> some View {
+        let solar = SolarArcCalculator.compute(sunrise: w.sunriseText, sunset: w.sunsetText)
+
+        return VStack(spacing: 8) {
+            HStack(spacing: 6) {
+                Button {
+                    showSolarArc = false
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 9, weight: .bold))
+                        Text("七日预报")
+                            .font(.system(size: 10.5, weight: .semibold))
+                    }
+                    .foregroundStyle(palette.primaryText)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(palette.buttonBackground))
+                }
+                .buttonStyle(.plain)
+
+                HStack(spacing: 4) {
+                    Image(systemName: "sun.and.horizon.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DaozaiColors.yellow)
+                    Text("\(w.cityName) · 日出日落太阳轨迹")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(palette.primaryText)
+                }
+
+                Spacer()
+
+                Text(solar.daylightDurationText)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded))
+                    .foregroundStyle(DaozaiColors.yellow)
+            }
+
+            SolarArcCanvas(progress: solar.progress, isDaytime: solar.isDaytime, palette: palette)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .fill(palette.cardBackground)
+                )
+
+            HStack {
+                HStack(spacing: 4) {
+                    Image(systemName: "sunrise.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DaozaiColors.yellow)
+                    Text("日出 \(w.sunriseText)")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(palette.primaryText)
+                }
+                Spacer()
+                Text(solar.statusText)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(solar.isDaytime ? DaozaiColors.yellow : palette.secondaryText)
+                Spacer()
+                HStack(spacing: 4) {
+                    Image(systemName: "sunset.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(DaozaiColors.orange)
+                    Text("日落 \(w.sunsetText)")
+                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(palette.primaryText)
+                }
+            }
+            .padding(.horizontal, 6)
+        }
+        .padding(.horizontal, 4)
+    }
+
+    // MARK: - Multi-City Switcher Overlay
+
+    private var citySwitcherOverlay: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack {
+                Image(systemName: "mappin.and.ellipse")
+                    .font(.system(size: 11))
+                    .foregroundStyle(DaozaiColors.cyan)
+                Text("快速切换天气城市")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(palette.primaryText)
+                Spacer()
+                Button {
+                    vm.isEditingInput = false
+                    showCitySwitcher = false
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(palette.secondaryText)
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(palette.buttonBackground))
+                }
+                .buttonStyle(.plain)
+            }
+
+            // Add new city input row
+            HStack(spacing: 6) {
+                TextField("输入城市名（如 北京、Tokyo）", text: $newCityDraft, onEditingChanged: { editing in
+                    vm.isEditingInput = editing
+                })
+                .textFieldStyle(.roundedBorder)
+                .controlSize(.small)
+                .onSubmit {
+                    submitNewCity()
+                }
+
+                Button("添加并切换") {
+                    submitNewCity()
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(DaozaiColors.blue))
+            }
+
+            // Saved cities chips + Auto-locate chip
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], alignment: .leading, spacing: 6) {
+                    cityChip(label: "自动定位", query: "", removable: false)
+                    ForEach(vm.settings.savedWeatherCities, id: \.self) { city in
+                        cityChip(label: city, query: city, removable: true)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(palette.cardBackground.opacity(0.96))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(palette.strokeBorder, lineWidth: 1))
+        )
+    }
+
+    private func cityChip(label: String, query: String, removable: Bool) -> some View {
+        let active = vm.settings.weatherCity.trimmingCharacters(in: .whitespacesAndNewlines) == query
+        return HStack(spacing: 4) {
+            Button {
+                vm.isEditingInput = false
+                vm.selectWeatherCity(query)
+                showCitySwitcher = false
+            } label: {
+                HStack(spacing: 3) {
+                    if query.isEmpty {
+                        Image(systemName: "location.fill")
+                            .font(.system(size: 8.5))
+                    }
+                    Text(label)
+                        .font(.system(size: 10.5, weight: active ? .bold : .medium))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(active ? .white : palette.primaryText)
+            }
+            .buttonStyle(.plain)
+
+            if removable {
+                Button {
+                    vm.removeSavedWeatherCity(query)
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 7.5, weight: .bold))
+                        .foregroundStyle(active ? Color.white.opacity(0.8) : palette.dimText)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4.5)
+        .background(
+            Capsule().fill(active ? DaozaiColors.blue : palette.buttonBackground)
+        )
+    }
+
+    private func submitNewCity() {
+        let trimmed = newCityDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        newCityDraft = ""
+        vm.isEditingInput = false
+        vm.addAndSelectWeatherCity(trimmed)
+        showCitySwitcher = false
     }
 
     private func metricCard(icon: String, iconColor: Color, title: String, value: String) -> some View {
@@ -161,7 +404,7 @@ public struct WeatherPageView: View {
     }
 
     private func sunCard(sunrise: String, sunset: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             Image(systemName: "sunrise.fill")
                 .font(.system(size: 13))
                 .foregroundStyle(DaozaiColors.yellow)
@@ -175,6 +418,9 @@ public struct WeatherPageView: View {
                     .foregroundStyle(palette.primaryText)
             }
             Spacer(minLength: 0)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 7.5, weight: .bold))
+                .foregroundStyle(DaozaiColors.yellow.opacity(0.8))
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4.5)
@@ -182,6 +428,100 @@ public struct WeatherPageView: View {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(DaozaiColors.yellow.opacity(palette.isLight ? 0.14 : 0.10))
         )
+    }
+}
+
+private struct SolarArcCanvas: View {
+    let progress: Double
+    let isDaytime: Bool
+    let palette: SkinPalette
+
+    var body: some View {
+        Canvas { ctx, size in
+            let padX: CGFloat = 20
+            let horizonY = size.height * 0.80
+            let arcHeight = size.height * 0.64
+            let width = max(10, size.width - padX * 2)
+
+            // Horizon line
+            var horizon = Path()
+            horizon.move(to: CGPoint(x: 6, y: horizonY))
+            horizon.addLine(to: CGPoint(x: size.width - 6, y: horizonY))
+            ctx.stroke(horizon, with: .color(palette.strokeBorder), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+
+            // Full solar trajectory arc (sine wave 0..pi)
+            var fullArc = Path()
+            let steps = 48
+            for i in 0...steps {
+                let t = Double(i) / Double(steps)
+                let x = padX + width * CGFloat(t)
+                let y = horizonY - arcHeight * CGFloat(sin(t * .pi))
+                if i == 0 { fullArc.move(to: CGPoint(x: x, y: y)) }
+                else { fullArc.addLine(to: CGPoint(x: x, y: y)) }
+            }
+            ctx.stroke(fullArc, with: .color(palette.trackBackground), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+
+            // Elapsed golden path + soft area fill
+            let clamped = max(0, min(1, progress))
+            if clamped > 0.005 {
+                var elapsedArc = Path()
+                var fillPath = Path()
+                let subSteps = max(2, Int(Double(steps) * clamped))
+                for i in 0...subSteps {
+                    let t = clamped * (Double(i) / Double(subSteps))
+                    let x = padX + width * CGFloat(t)
+                    let y = horizonY - arcHeight * CGFloat(sin(t * .pi))
+                    if i == 0 {
+                        elapsedArc.move(to: CGPoint(x: x, y: y))
+                        fillPath.move(to: CGPoint(x: x, y: horizonY))
+                        fillPath.addLine(to: CGPoint(x: x, y: y))
+                    } else {
+                        elapsedArc.addLine(to: CGPoint(x: x, y: y))
+                        fillPath.addLine(to: CGPoint(x: x, y: y))
+                    }
+                }
+                let endX = padX + width * CGFloat(clamped)
+                fillPath.addLine(to: CGPoint(x: endX, y: horizonY))
+                fillPath.closeSubpath()
+
+                ctx.fill(fillPath, with: .linearGradient(
+                    Gradient(colors: [DaozaiColors.yellow.opacity(0.28), DaozaiColors.orange.opacity(0.03)]),
+                    startPoint: CGPoint(x: size.width / 2, y: horizonY - arcHeight),
+                    endPoint: CGPoint(x: size.width / 2, y: horizonY)
+                ))
+                ctx.stroke(elapsedArc, with: .linearGradient(
+                    Gradient(colors: [DaozaiColors.yellow, DaozaiColors.orange]),
+                    startPoint: CGPoint(x: padX, y: horizonY),
+                    endPoint: CGPoint(x: padX + width, y: horizonY)
+                ), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+            }
+
+            // Sunrise & Sunset endpoint dots
+            let srPt = CGPoint(x: padX, y: horizonY)
+            let ssPt = CGPoint(x: padX + width, y: horizonY)
+            ctx.fill(Path(ellipseIn: CGRect(x: srPt.x - 3, y: srPt.y - 3, width: 6, height: 6)), with: .color(DaozaiColors.yellow))
+            ctx.fill(Path(ellipseIn: CGRect(x: ssPt.x - 3, y: ssPt.y - 3, width: 6, height: 6)), with: .color(DaozaiColors.orange))
+
+            // Glowing Sun dot at current position
+            let sunX = padX + width * CGFloat(clamped)
+            let sunY = horizonY - arcHeight * CGFloat(sin(clamped * .pi))
+            let glowR: CGFloat = isDaytime ? 15 : 9
+            let glowColor = isDaytime ? DaozaiColors.yellow : DaozaiColors.purple
+            ctx.fill(
+                Path(ellipseIn: CGRect(x: sunX - glowR, y: sunY - glowR, width: glowR * 2, height: glowR * 2)),
+                with: .radialGradient(
+                    Gradient(colors: [glowColor.opacity(0.55), glowColor.opacity(0.0)]),
+                    center: CGPoint(x: sunX, y: sunY),
+                    startRadius: 0,
+                    endRadius: glowR
+                )
+            )
+            let coreR: CGFloat = isDaytime ? 5.5 : 4
+            ctx.fill(
+                Path(ellipseIn: CGRect(x: sunX - coreR, y: sunY - coreR, width: coreR * 2, height: coreR * 2)),
+                with: .color(isDaytime ? DaozaiColors.yellow : DaozaiColors.purple)
+            )
+        }
     }
 }
 

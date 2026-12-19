@@ -156,6 +156,7 @@ public final class DaozaiViewModel: ObservableObject {
     private var lastEventCheckAt: Date = .distantPast
     private var alertedCalendarEventIDs: Set<String> = []
     private var knownBluetoothDeviceIDs: Set<String> = []
+    private var lowBatteryAlertedIDs: Set<String> = []
     private var bluetoothWarmedUp: Bool = false
     private var topProcessSampling: Bool = false
 
@@ -241,6 +242,7 @@ public final class DaozaiViewModel: ObservableObject {
         if pomodoroRunning { width += 52 }
         if settings.showResidentWeather && weather != nil { width += 50 }
         if settings.showResidentPerformance { width += 62 }
+        if settings.showResidentBluetooth { width += CGFloat(min(2, residentBluetoothDevices.count)) * 46 }
         if !unreadBadges.isEmpty { width += CGFloat(min(3, unreadBadges.count)) * 28 }
         if nowPlaying.isPlaying { width += 24 }
         if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { width += 14 }
@@ -259,6 +261,7 @@ public final class DaozaiViewModel: ObservableObject {
         var rightWing: CGFloat = 52 // "17:44" tabular single-line
         if settings.showResidentLunar { rightWing += 42 }
         if settings.showResidentPerformance { rightWing += 46 }
+        if settings.showResidentBluetooth && !residentBluetoothDevices.isEmpty { rightWing += 46 }
         if !unreadBadges.isEmpty { rightWing += CGFloat(min(2, unreadBadges.count)) * 34 }
         if includeWaveInWing && nowPlaying.isPlaying { rightWing += 26 }
         if keepAwakeActive { rightWing += 18 }
@@ -312,7 +315,50 @@ public final class DaozaiViewModel: ObservableObject {
     }
 
     public var enabledPages: [IslandPage] {
-        settings.enabledPages.isEmpty ? [.music] : settings.enabledPages
+        let ordered = settings.pageOrder.filter { settings.enabledPages.contains($0) }
+        return ordered.isEmpty ? [.music] : ordered
+    }
+
+    public var residentBluetoothDevices: [BluetoothDeviceInfo] {
+        bluetoothDevices.filter { $0.connected && $0.primaryBattery != nil }
+    }
+
+    // MARK: - Page Ordering & Visibility
+
+    public func togglePageEnabled(_ page: IslandPage, enabled: Bool) {
+        if enabled {
+            if !settings.enabledPages.contains(page) {
+                var next = settings.enabledPages
+                next.append(page)
+                settings.enabledPages = settings.pageOrder.filter { next.contains($0) }
+            }
+        } else if settings.enabledPages.count > 1 {
+            settings.enabledPages.removeAll { $0 == page }
+        }
+    }
+
+    public func movePage(_ page: IslandPage, toIndex targetIndex: Int) {
+        var order = settings.pageOrder
+        for p in IslandPage.allCases where !order.contains(p) {
+            order.append(p)
+        }
+        guard let fromIdx = order.firstIndex(of: page) else { return }
+        let clamped = max(0, min(order.count - 1, targetIndex))
+        guard fromIdx != clamped else { return }
+        let item = order.remove(at: fromIdx)
+        order.insert(item, at: clamped)
+        settings.pageOrder = order
+        settings.enabledPages = order.filter { settings.enabledPages.contains($0) }
+    }
+
+    public func movePage(_ page: IslandPage, by delta: Int) {
+        guard let idx = settings.pageOrder.firstIndex(of: page) else { return }
+        movePage(page, toIndex: idx + delta)
+    }
+
+    public func resetPageOrder() {
+        settings.pageOrder = IslandPage.allCases
+        settings.enabledPages = IslandPage.allCases.filter { settings.enabledPages.contains($0) }
     }
 
     // MARK: - Island Navigation & Expand/Collapse
@@ -711,6 +757,31 @@ public final class DaozaiViewModel: ObservableObject {
 
     // MARK: - Weather Actions
 
+    public func selectWeatherCity(_ query: String) {
+        settings.weatherCity = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        refreshWeather()
+    }
+
+    public func addAndSelectWeatherCity(_ city: String) {
+        let trimmed = city.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var list = settings.savedWeatherCities
+        list.removeAll { $0.caseInsensitiveCompare(trimmed) == .orderedSame }
+        list.insert(trimmed, at: 0)
+        if list.count > 5 { list = Array(list.prefix(5)) }
+        settings.savedWeatherCities = list
+        settings.weatherCity = trimmed
+        refreshWeather()
+    }
+
+    public func removeSavedWeatherCity(_ city: String) {
+        settings.savedWeatherCities.removeAll { $0.caseInsensitiveCompare(city) == .orderedSame }
+        if settings.weatherCity.caseInsensitiveCompare(city) == .orderedSame {
+            settings.weatherCity = ""
+            refreshWeather()
+        }
+    }
+
     public func refreshWeather() {
         guard !weatherLoading else { return }
         weatherLoading = true
@@ -755,6 +826,26 @@ public final class DaozaiViewModel: ObservableObject {
                             accentHex: "#30D158",
                             duration: 3.2
                         ))
+                    }
+                }
+                if self.settings.bluetoothLowBatteryAlert && !self.screenLocked {
+                    for dev in devices {
+                        guard let pct = dev.primaryBattery else { continue }
+                        if pct > 25 {
+                            self.lowBatteryAlertedIDs.remove(dev.id)
+                        } else if pct <= 20 && !self.lowBatteryAlertedIDs.contains(dev.id) {
+                            self.lowBatteryAlertedIDs.insert(dev.id)
+                            self.showToast(IslandToast(
+                                icon: dev.kind.sfSymbol,
+                                title: "\(dev.name) 电量偏低",
+                                detail: "剩余 \(pct)% · 请及时充电",
+                                progress: Double(pct) / 100.0,
+                                accentHex: "#FF8A3D",
+                                duration: 4.0
+                            ))
+                            self.sendLocalNotification(title: "\(dev.name) 电量偏低", body: "剩余电量仅 \(pct)%，请及时充电。")
+                            break
+                        }
                     }
                 }
                 self.knownBluetoothDeviceIDs = currentIDs
@@ -867,6 +958,16 @@ public final class DaozaiViewModel: ObservableObject {
                 progress: level,
                 accentHex: "#FFC43D",
                 duration: 1.8
+            ))
+        }
+        systemMonitor.onInputSourceChanged = { [weak self] info in
+            guard let self, self.settings.inputSourceHUDEnabled, !self.screenLocked else { return }
+            self.showToast(IslandToast(
+                icon: "keyboard.fill",
+                title: info.shortBadge,
+                detail: info.displayName,
+                accentHex: info.accentHex,
+                duration: 1.4
             ))
         }
         systemMonitor.onCapsLockChanged = { [weak self] on in

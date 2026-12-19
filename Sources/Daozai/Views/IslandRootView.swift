@@ -205,6 +205,8 @@ public struct IslandRootView: View {
                         CalendarPageView(vm: viewModel, palette: palette)
                     case .weather:
                         WeatherPageView(vm: viewModel, palette: palette)
+                    case .timeIsland:
+                        TimeIslandPageView(vm: viewModel, palette: palette)
                     case .performance:
                         PerformancePageView(vm: viewModel, palette: palette)
                     case .wireless:
