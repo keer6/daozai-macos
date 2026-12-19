@@ -1,0 +1,494 @@
+import SwiftUI
+import AppKit
+import DaozaiCore
+
+/// Renders pixel-accurate 2x Retina showcase graphics directly from Daozai's real SwiftUI views
+/// for README documentation (`Daozai --render-previews <outputDir>`).
+@MainActor
+public enum PreviewRenderer {
+    public static func renderAll(to outputDir: URL) {
+        try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+
+        let skinsView = SkinsShowcaseBoard()
+        savePNG(skinsView, size: CGSize(width: 1120, height: 640), to: outputDir.appendingPathComponent("preview-skins.png"))
+
+        let pagesView = PagesShowcaseBoard()
+        savePNG(pagesView, size: CGSize(width: 1120, height: 740), to: outputDir.appendingPathComponent("preview-pages.png"))
+    }
+
+    private static func savePNG<V: View>(_ view: V, size: CGSize, to url: URL) {
+        let renderer = ImageRenderer(content: view.frame(width: size.width, height: size.height))
+        renderer.scale = 2.0
+        guard let cgImage = renderer.cgImage else { return }
+        let rep = NSBitmapImageRep(cgImage: cgImage)
+        guard let data = rep.representation(using: .png, properties: [:]) else { return }
+        try? data.write(to: url, options: .atomic)
+        print("Rendered preview: \(url.path) (\(cgImage.width)x\(cgImage.height))")
+    }
+
+    static func makeDemoViewModel(page: IslandPage, skin: IslandSkin, form: IslandForm = .notch) -> DaozaiViewModel {
+        let vm = DaozaiViewModel()
+        vm.settings.skin = skin
+        vm.settings.form = form
+        vm.settings.showPet = true
+        vm.settings.showIslandLyrics = true
+        vm.settings.showResidentWeather = true
+        vm.hasHardwareNotch = false
+        vm.isExpanded = true
+        vm.currentPage = page
+        vm.clockText = "09:41"
+        vm.dateHeaderText = "12月19日 周六"
+        vm.batteryPercent = 86
+        vm.isCharging = false
+        vm.animationTime = 4.2
+        vm.cloudTint = Color(red: 130/255, green: 112/255, blue: 248/255)
+        vm.unreadBadges = [MessengerUnreadBadge(kind: .wechat, label: "3")]
+
+        // Music + synced lyrics
+        vm.nowPlaying = NowPlayingTrack(
+            title: "借来的体温",
+            artist: "树离suliii_",
+            album: "那时雨",
+            sourceApp: "com.netease.163music",
+            isPlaying: true,
+            position: 22.0,
+            duration: 169.6,
+            sampledAt: Date()
+        )
+        vm.lyrics = ParsedLyrics(lines: [
+            LyricLine(time: 14.6, text: "计算好的对白排得太整齐"),
+            LyricLine(time: 18.0, text: "雨滴打不湿那悬空的静谧"),
+            LyricLine(time: 21.5, text: "掌心贴着一阵失真的凉意"),
+            LyricLine(time: 24.8, text: "完美安慰不过是逢场作戏")
+        ], isSynced: true)
+
+        vm.weatherLoading = false
+        vm.weatherError = nil
+        // Weather
+        vm.weather = WeatherSnapshot(
+            cityName: "杭州",
+            temperature: 16,
+            apparentTemperature: 15,
+            humidity: 58,
+            windSpeedKmh: 9,
+            wmoCode: 1,
+            isDay: true,
+            sunriseText: "06:51",
+            sunsetText: "17:03",
+            daily: [
+                WeatherDayForecast(label: "今天", dateText: "12/19", high: 18, low: 8, wmoCode: 1, rainProbability: 10),
+                WeatherDayForecast(label: "明天", dateText: "12/20", high: 20, low: 9, wmoCode: 0, rainProbability: 0),
+                WeatherDayForecast(label: "周一", dateText: "12/21", high: 19, low: 10, wmoCode: 2, rainProbability: 20),
+                WeatherDayForecast(label: "周二", dateText: "12/22", high: 15, low: 7, wmoCode: 61, rainProbability: 70),
+                WeatherDayForecast(label: "周三", dateText: "12/23", high: 14, low: 5, wmoCode: 3, rainProbability: 15),
+                WeatherDayForecast(label: "周四", dateText: "12/24", high: 17, low: 6, wmoCode: 0, rainProbability: 5),
+                WeatherDayForecast(label: "周五", dateText: "12/25", high: 19, low: 8, wmoCode: 1, rainProbability: 10)
+            ]
+        )
+
+        // Apple Silicon Performance
+        var perf = PerformanceSnapshot()
+        perf.cpuUsage = 28
+        perf.cpuCores = 14
+        perf.perCoreUsage = [42, 38, 25, 31, 48, 22, 19, 36, 28, 16, 14, 24, 18, 12]
+        perf.gpuName = "Apple M6"
+        perf.gpuUsage = 34
+        perf.gpuMemoryGB = 1.6
+        perf.memoryUsedGB = 14.8
+        perf.memoryTotalGB = 24.0
+        perf.memoryPercent = 62
+        perf.diskReadMBs = 42.6
+        perf.diskWriteMBs = 12.4
+        perf.netDownKBs = 1860
+        perf.netUpKBs = 340
+        perf.socTempCelsius = 41.2
+        perf.systemPowerWatts = 14.5
+        perf.batteryPercent = 86
+        vm.performance = perf
+        vm.cpuHistory = [18, 22, 26, 31, 24, 20, 29, 35, 32, 26, 22, 28, 34, 30, 27, 28]
+        vm.gpuHistory = [12, 16, 22, 28, 36, 31, 25, 29, 38, 42, 35, 30, 33, 37, 32, 34]
+        vm.memHistory = [58, 59, 60, 61, 60, 61, 62, 62, 61, 62, 63, 62, 61, 62, 62, 62]
+        vm.diskHistory = [8, 14, 26, 44, 32, 18, 12, 22, 38, 52, 41, 29, 19, 34, 48, 55]
+        vm.netDownHistory = [220, 480, 960, 1420, 1890, 1620, 1180, 920, 1340, 2100, 1950, 1640, 1480, 1720, 1910, 1860]
+
+        // Calendar events
+        let now = Date()
+        let cal = Calendar.current
+        let t1 = cal.date(bySettingHour: 10, minute: 30, second: 0, of: now) ?? now
+        let t2 = cal.date(bySettingHour: 14, minute: 0, second: 0, of: now) ?? now
+        let t3 = cal.date(bySettingHour: 16, minute: 30, second: 0, of: now) ?? now
+        vm.calendarAuthorized = true
+        vm.calendarEvents = [
+            CalendarEventItem(title: "v0.3.0 视觉与交互评审", startDate: t1, endDate: t1.addingTimeInterval(3600), calendarName: "工作", colorHex: "#3EACF8"),
+            CalendarEventItem(title: "Apple Silicon 功耗采样联调", startDate: t2, endDate: t2.addingTimeInterval(2700), calendarName: "开发", colorHex: "#A288FF"),
+            CalendarEventItem(title: "下午茶 & 散步休息", startDate: t3, endDate: t3.addingTimeInterval(1800), calendarName: "生活", colorHex: "#30D158")
+        ]
+
+        // Pet singing state for showcase
+        vm.petEngine.step(baseState: .music, time: 4.2, dt: 0.04, targetGaze: (0, 0), visible: true)
+        return vm
+    }
+}
+
+private struct SkinsShowcaseBoard: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 242/255, green: 244/255, blue: 252/255),
+                    Color(red: 232/255, green: 236/255, blue: 249/255)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .lastTextBaseline) {
+                    Text("岛仔 · Daozai for macOS")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(Color(red: 24/255, green: 24/255, blue: 32/255))
+                    Text("六款原生皮肤 × 刘海 / 胶囊形态")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(Color(red: 100/255, green: 102/255, blue: 120/255))
+                    Spacer()
+                    Text("Swift + SwiftUI + AppKit")
+                        .font(.system(size: 12, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Color(red: 95/255, green: 92/255, blue: 224/255))
+                }
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
+                    ForEach(IslandSkin.allCases) { skin in
+                        skinCard(skin)
+                    }
+                }
+            }
+            .padding(28)
+        }
+    }
+
+    private func skinCard(_ skin: IslandSkin) -> some View {
+        let form: IslandForm = (skin == .liquidGlass || skin == .floatingCloud) ? .capsule : .notch
+        let vm = PreviewRenderer.makeDemoViewModel(page: .focus, skin: skin, form: form)
+        let palette = SkinPalette(skin: skin)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            ZStack(alignment: .top) {
+                // Wallpaper strip so frosted / glass / cloud skins pop naturally
+                LinearGradient(
+                    colors: [
+                        Color(red: 251/255, green: 189/255, blue: 167/255),
+                        Color(red: 190/255, green: 158/255, blue: 236/255),
+                        Color(red: 118/255, green: 156/255, blue: 238/255)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .overlay(
+                    HStack(spacing: 42) {
+                        ForEach(0..<6, id: \.self) { _ in
+                            Rectangle().fill(Color.black.opacity(0.10)).frame(width: 4)
+                        }
+                    }
+                )
+
+                // Render scaled authentic expanded focus card (explicit post-scale layout frame so LazyVGrid never overflows)
+                ZStack {
+                    staticSkinSurface(skin: skin, form: form)
+                    VStack(spacing: 0) {
+                        HStack {
+                            HStack(spacing: 1) {
+                                Text("番茄").font(.system(size: 13, weight: .bold)).foregroundStyle(palette.primaryText)
+                                Text("专注").font(.system(size: 13, weight: .bold)).foregroundStyle(DaozaiColors.redTop)
+                            }
+                            Spacer()
+                            Text("12月19日  09:41")
+                                .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                                .foregroundStyle(palette.secondaryText)
+                            Spacer()
+                            Image(systemName: "gearshape").font(.system(size: 11)).foregroundStyle(palette.secondaryText)
+                        }
+                        .padding(.horizontal, form == .notch ? 26 : 16)
+                        .padding(.top, 9)
+                        .padding(.bottom, 4)
+
+                        FocusPageView(vm: vm, palette: palette)
+                            .padding(.horizontal, form == .notch ? 18 : 8)
+                            .padding(.bottom, 10)
+                    }
+                }
+                .frame(width: 444, height: 156)
+                .scaleEffect(0.70, anchor: .top)
+                .frame(width: 312, height: 112, alignment: .top)
+                .padding(.top, form == .capsule ? 14 : 0)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 156)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.black.opacity(0.08), lineWidth: 1))
+
+            HStack {
+                Text(skin.displayName)
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Color(red: 28/255, green: 28/255, blue: 36/255))
+                Text(form.displayName)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color(red: 95/255, green: 92/255, blue: 224/255))
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color(red: 95/255, green: 92/255, blue: 224/255).opacity(0.12)))
+                Spacer()
+            }
+            Text(skin.subtitle)
+                .font(.system(size: 11.5))
+                .foregroundStyle(Color(red: 110/255, green: 112/255, blue: 128/255))
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private func staticSkinSurface(skin: IslandSkin, form: IslandForm) -> some View {
+        let shape = AnyIslandShape(form: form, isExpanded: true, isMinimal: false)
+        let palette = SkinPalette(skin: skin)
+        ZStack {
+            switch skin {
+            case .classicBlack:
+                Color.black
+            case .cream:
+                LinearGradient(colors: [Color(red: 252/255, green: 248/255, blue: 241/255), Color(red: 246/255, green: 240/255, blue: 229/255)], startPoint: .top, endPoint: .bottom)
+            case .frostedLight:
+                LinearGradient(colors: [Color.white.opacity(0.82), Color.white.opacity(0.64)], startPoint: .top, endPoint: .bottom)
+            case .frostedDark:
+                LinearGradient(colors: [Color.black.opacity(0.72), Color(red: 24/255, green: 24/255, blue: 32/255).opacity(0.62)], startPoint: .top, endPoint: .bottom)
+            case .liquidGlass:
+                ZStack {
+                    LinearGradient(colors: [Color.white.opacity(0.32), Color.black.opacity(0.46)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                    RadialGradient(colors: [Color.white.opacity(0.28), Color.clear], center: .topLeading, startRadius: 5, endRadius: 210)
+                }
+            case .floatingCloud:
+                ZStack {
+                    Color.black.opacity(0.64)
+                    RadialGradient(colors: [Color(red: 146/255, green: 118/255, blue: 252/255).opacity(0.55), Color.clear], center: UnitPoint(x: 0.3, y: 0.4), startRadius: 10, endRadius: 220)
+                    RadialGradient(colors: [DaozaiColors.cyan.opacity(0.30), Color.clear], center: .topTrailing, startRadius: 10, endRadius: 180)
+                }
+            }
+        }
+        .clipShape(shape)
+        .overlay(shape.stroke(palette.strokeBorder, lineWidth: 1.2))
+        .shadow(color: .black.opacity(0.26), radius: 14, x: 0, y: 8)
+    }
+}
+
+private struct PagesShowcaseBoard: View {
+    private static let decemberPreviewDays: [Int] = [
+        30, 1, 2, 3, 4, 5, 6,
+        7, 8, 9, 10, 11, 12, 13,
+        14, 15, 16, 17, 18, 19, 20,
+        21, 22, 23, 24, 25, 26, 27,
+        28, 29, 30, 31, 1, 2, 3
+    ]
+
+    var body: some View {
+        ZStack {
+            LinearGradient(
+                colors: [
+                    Color(red: 18/255, green: 19/255, blue: 28/255),
+                    Color(red: 28/255, green: 30/255, blue: 46/255)
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .lastTextBaseline) {
+                    Text("九大原生效率模块 · Apple Silicon 深度适配")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(.white)
+                    Spacer()
+                    Text("v0.3.0")
+                        .font(.system(size: 13, weight: .bold, design: .rounded))
+                        .foregroundStyle(DaozaiColors.cyan)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(DaozaiColors.cyan.opacity(0.16)))
+                }
+
+                // Row 1: Music + Performance (Apple Silicon CPU/GPU/Temp/Power)
+                HStack(alignment: .top, spacing: 20) {
+                    pageTile(title: "音乐控制 & 同步歌词", page: .music, height: 224)
+                    pageTile(title: "Apple Silicon 系统性能（CPU / GPU / 温度 / 功耗）", page: .performance, height: 286)
+                }
+
+                // Row 2: Weather 7-day curve + Calendar & Lunar
+                HStack(alignment: .top, spacing: 20) {
+                    pageTile(title: "当地天气 & 7 日温度曲线（Open-Meteo）", page: .weather, height: 268)
+                    calendarPreviewTile(height: 268)
+                }
+            }
+            .padding(28)
+        }
+    }
+
+    private func pageTile(title: String, page: IslandPage, height: CGFloat) -> some View {
+        let vm = PreviewRenderer.makeDemoViewModel(page: page, skin: .classicBlack, form: .notch)
+        let palette = SkinPalette(skin: .classicBlack)
+        let shape = AnyIslandShape(form: .notch, isExpanded: true, isMinimal: false)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.86))
+
+            ZStack {
+                Color.black
+                    .clipShape(shape)
+                    .overlay(shape.stroke(Color.white.opacity(0.10), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 8)
+
+                VStack(spacing: 0) {
+                    HStack {
+                        HStack(spacing: 1) {
+                            Text(page.titlePrefix).font(.system(size: 13.5, weight: .bold)).foregroundStyle(.white)
+                            Text(page.titleAccent).font(.system(size: 13.5, weight: .bold)).foregroundStyle(DaozaiColors.accent(for: page))
+                        }
+                        Spacer()
+                        Text("12月19日 周六  09:41")
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .foregroundStyle(palette.secondaryText)
+                        Spacer()
+                        Image(systemName: "gearshape").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                    }
+                    .padding(.horizontal, 26)
+                    .padding(.top, 10)
+                    .padding(.bottom, 6)
+
+                    Group {
+                        switch page {
+                        case .music: MusicPageView(vm: vm, palette: palette)
+                        case .performance: PerformancePageView(vm: vm, palette: palette)
+                        case .weather: WeatherPageView(vm: vm, palette: palette)
+                        case .calendar: CalendarPageView(vm: vm, palette: palette)
+                        default: EmptyView()
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 12)
+                }
+            }
+            .frame(width: 520, height: height)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Static non-scrolling Calendar preview so SwiftUI ImageRenderer renders the event timeline rows crisply.
+    private func calendarPreviewTile(height: CGFloat) -> some View {
+        let vm = PreviewRenderer.makeDemoViewModel(page: .calendar, skin: .classicBlack, form: .notch)
+        let palette = SkinPalette(skin: .classicBlack)
+        let shape = AnyIslandShape(form: .notch, isExpanded: true, isMinimal: false)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("EventKit 日程 & 农历月历")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.86))
+
+            ZStack {
+                Color.black
+                    .clipShape(shape)
+                    .overlay(shape.stroke(Color.white.opacity(0.10), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 8)
+
+                VStack(spacing: 0) {
+                    HStack {
+                        HStack(spacing: 1) {
+                            Text("今日").font(.system(size: 13.5, weight: .bold)).foregroundStyle(.white)
+                            Text("日程").font(.system(size: 13.5, weight: .bold)).foregroundStyle(DaozaiColors.blue)
+                        }
+                        Spacer()
+                        Text("12月19日 周六  09:41")
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .foregroundStyle(palette.secondaryText)
+                        Spacer()
+                        Image(systemName: "gearshape").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                    }
+                    .padding(.horizontal, 26)
+                    .padding(.top, 10)
+                    .padding(.bottom, 6)
+
+                    HStack(alignment: .top, spacing: 14) {
+                        // Clean month calendar grid with Lunar label
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("2026年12月")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                Spacer()
+                                Text("冬月十一")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(DaozaiColors.blue)
+                            }
+                            HStack(spacing: 0) {
+                                ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { wd in
+                                    Text(wd)
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(palette.dimText)
+                                        .frame(maxWidth: .infinity)
+                                }
+                            }
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 5) {
+                                ForEach(0..<Self.decemberPreviewDays.count, id: \.self) { idx in
+                                    let d = Self.decemberPreviewDays[idx]
+                                    let inMonth = idx >= 1 && idx <= 31
+                                    let isToday = idx == 19
+                                    Text("\(d)")
+                                        .font(.system(size: 10, weight: isToday ? .bold : .regular, design: .rounded))
+                                        .foregroundStyle(isToday ? .white : (inMonth ? .white : palette.dimText.opacity(0.45)))
+                                        .frame(width: 19, height: 18)
+                                        .background(Circle().fill(isToday ? DaozaiColors.blue : Color.clear))
+                                }
+                            }
+                        }
+                        .frame(width: 170)
+
+                        VStack(alignment: .leading, spacing: 7) {
+                            HStack {
+                                Text("今天 · 12月19日")
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                Spacer()
+                                Text("+ 新增")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2.5)
+                                    .background(Capsule().fill(DaozaiColors.blue))
+                            }
+                            ForEach(vm.calendarEvents) { ev in
+                                HStack(spacing: 8) {
+                                    RoundedRectangle(cornerRadius: 2)
+                                        .fill(DaozaiColors.fromHex(ev.colorHex))
+                                        .frame(width: 3, height: 28)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(ev.title)
+                                            .font(.system(size: 11.5, weight: .medium))
+                                            .foregroundStyle(.white)
+                                        Text(ev.calendarName)
+                                            .font(.system(size: 9.5))
+                                            .foregroundStyle(palette.secondaryText)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 6)
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(palette.cardBackground))
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.bottom, 12)
+                }
+            }
+            .frame(width: 520, height: height)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

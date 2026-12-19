@@ -20,6 +20,10 @@
 
 > **开源致敬声明**：本项目是面向 macOS 平台的独立原生复刻实现，视觉设计、刘海廓形、皮肤体系、矢量小岛宠物与交互理念均致敬并适配自优秀开源项目 **[岛仔 · xiaotang-daozai](https://github.com/Renly1994/xiaotang-daozai)**（MIT License，原版面向 Windows / Rust + egui）。本项目并非原仓库官方版本；如果你使用 Windows，请前往原仓库支持原作者并点亮 Star！完整归属声明见 [NOTICE](NOTICE)。
 
+![六款原生皮肤与形态预览](assets/preview-skins.png)
+
+![九大效率模块与 Apple Silicon 硬件监控预览](assets/preview-pages.png)
+
 ---
 
 ## 核心特性
@@ -30,7 +34,7 @@
 - **双屏 / 多屏切换与鼠标跟随**：支持固定到任意显示器，或开启「跟随鼠标所在屏幕」自动切换，并实时适配每块屏幕的刘海与非刘海几何。
 - **六款皮肤 × 两种形态**：**经典黑、奶油、毛玻璃·浅、毛玻璃·深、液态玻璃（macOS 26+ 原生 `NSGlassEffectView` 折射）、悬浮云**（随专辑封面主色与光标律动，致敬原版 `@hanhb123` 创意），全部支持 **刘海（外翻肩廓形）** 与 **胶囊** 两种形态，支持 80%–140% 缩放、极简收起、折叠刘海纯黑融合与「降低透明度」无障碍退化。
 - **消息未读提醒（Dock 角标）**：授予「辅助功能」权限后读取微信、QQ、企业微信、飞书、钉钉、Telegram、Discord、Slack 的 Dock 未读角标，在小岛提示并一键切窗（不读取聊天正文）。
-- **原生系统能力**：支持 `⌥Space` 全局快捷键展开/收起（无需特殊权限）、`SMAppService` 原生开机自启、摄像头/麦克风硬件占用小灯、锁屏自动暂停。
+- **原生系统能力**：支持 `⌥Space` 全局快捷键展开/收起（展开后支持 `←`/`→` 切页、`Esc` 收起）、点击收起栏天气/歌词/番茄/CPU 直达对应页、全屏视频/游戏自动避让隐藏、`SMAppService` 原生开机自启、应用内检查更新、设置页一站式权限体检、摄像头/麦克风硬件占用小灯与锁屏自动暂停。
 
 ### 2. 岛仔矢量宠物伙伴
 - 忠实移植原版 [pet.rs](https://github.com/Renly1994/xiaotang-daozai/blob/main/src/pet.rs) 的状态机与表情细节：目光跟随鼠标移动、自然眨眼、听歌戴蓝色耳机拿麦克风唱歌、专注时眯眼、低电量抱电池、高 CPU 负载吹小风扇、深夜盖被子打盹冒 `z`、喝水/完成待办触发互动反馈。
@@ -43,7 +47,7 @@
 5. **待办清单**：支持单次、每天、工作日、每周重复规则，新的一天自动重置。
 6. **日程与农历**：原生接入 macOS EventKit 系统日历（iCloud / Google / 飞书等）+ 本机新建日程，月历自带中国农历与传统节日。
 7. **当地天气**：接入 Open-Meteo（免费免 Key），支持自动定位与中英文城市搜索，展示体感/湿度/风速/日出日落及 7 日高低温双曲线，支持离线缓存与常驻温度。
-8. **系统性能**：原生 Mach / IOKit / `getifaddrs` 实时采样 CPU（含分核柱状图）、内存、磁盘读写与实时网速波形。
+8. **系统性能（Apple Silicon 深度适配）**：原生 Mach / IOKit / `getifaddrs` 实时采样 CPU（分核柱状图 + SoC 核心温度）、Apple Silicon GPU 占用与显存、整机实时功率（W）、内存、磁盘读写与实时网速波形。
 9. **无线设备与蓝牙**：通过 IOKit HID 与蓝牙服务展示妙控键鼠、AirPods（左/右耳）及常见蓝牙外设电量圆环。
 
 ### 4. 系统状态 HUD
@@ -53,7 +57,16 @@
 
 ## 下载安装（推荐）
 
-前往 **[GitHub Releases 最新版本](https://github.com/keer6/daozai-macos/releases/latest)** 下载由 GitHub Actions 自动编译打包的成品：
+### 方式一：Homebrew 一行安装（推荐）
+
+```bash
+brew tap keer6/daozai https://github.com/keer6/daozai-macos
+brew install --cask daozai
+```
+
+### 方式二：从 GitHub Releases 下载
+
+前往 **[GitHub Releases 最新版本](https://github.com/keer6/daozai-macos/releases/latest)** 下载由 GitHub Actions 自动编译打包的通用二进制成品：
 
 | 下载文件 | 说明 |
 | --- | --- |

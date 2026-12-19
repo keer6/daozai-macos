@@ -33,6 +33,8 @@ public final class DaozaiViewModel: ObservableObject {
     @Published public var isExpanded: Bool = false
     @Published public var isHoveringIsland: Bool = false
     @Published public var isPinnedOpen: Bool = false
+    @Published public var isFullscreenActive: Bool = false
+    @Published public var updateStatus: UpdateCheckStatus = .idle
     @Published public var isEditingInput: Bool = false {
         didSet {
             onKeyFocusChanged?(isEditingInput)
@@ -101,6 +103,7 @@ public final class DaozaiViewModel: ObservableObject {
     // MARK: - Performance & Telemetry
     @Published public var performance: PerformanceSnapshot = PerformanceSnapshot()
     @Published public var cpuHistory: [Double] = Array(repeating: 0, count: 32)
+    @Published public var gpuHistory: [Double] = Array(repeating: 0, count: 32)
     @Published public var memHistory: [Double] = Array(repeating: 0, count: 32)
     @Published public var netDownHistory: [Double] = Array(repeating: 0, count: 32)
     @Published public var diskHistory: [Double] = Array(repeating: 0, count: 32)
@@ -128,6 +131,7 @@ public final class DaozaiViewModel: ObservableObject {
     private let systemMonitor = SystemEventMonitor()
     private let dockBadgeService = DockBadgeService()
     private let hotkeyService = GlobalHotkeyService()
+    private let updateService = UpdateService()
 
     // MARK: - Callbacks
     public var onSettingsChanged: (() -> Void)?
@@ -330,6 +334,13 @@ public final class DaozaiViewModel: ObservableObject {
         withAnimation(.spring(response: 0.30, dampingFraction: 0.80)) {
             currentPage = page
         }
+    }
+
+    public func openPage(_ page: IslandPage) {
+        if enabledPages.contains(page) {
+            selectPage(page)
+        }
+        expand()
     }
 
     public func nextPage() {
@@ -643,6 +654,47 @@ public final class DaozaiViewModel: ObservableObject {
         dockBadgeService.activateMessenger(kind)
     }
 
+    public func checkForUpdates(userInitiated: Bool) {
+        if case .checking = updateStatus { return }
+        updateStatus = .checking
+        Task {
+            let status = await updateService.checkLatestRelease()
+            self.updateStatus = status
+            switch status {
+            case .available(let info):
+                self.showToast(IslandToast(
+                    icon: "arrow.down.circle.fill",
+                    title: "发现新版本 \(info.tagName)",
+                    detail: "在设置 → 关于查看更新",
+                    accentHex: "#30D158",
+                    duration: 4.0
+                ))
+            case .upToDate(let latest):
+                if userInitiated {
+                    self.showToast(IslandToast(
+                        icon: "checkmark.circle.fill",
+                        title: "已是最新版本",
+                        detail: latest,
+                        accentHex: "#3EACF8",
+                        duration: 2.2
+                    ))
+                }
+            case .failed:
+                if userInitiated {
+                    self.showToast(IslandToast(
+                        icon: "exclamationmark.triangle.fill",
+                        title: "检查更新失败",
+                        detail: "请检查网络连接",
+                        accentHex: "#FF8A3D",
+                        duration: 2.6
+                    ))
+                }
+            default:
+                break
+            }
+        }
+    }
+
     private func syncGlobalHotkey() {
         if settings.globalHotkeyEnabled {
             hotkeyService.registerOptionSpace { [weak self] in
@@ -795,6 +847,11 @@ public final class DaozaiViewModel: ObservableObject {
                 self?.requestCalendarPermission()
             }
         }
+        if settings.autoCheckUpdates {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 10.0) { [weak self] in
+                self?.checkForUpdates(userInitiated: false)
+            }
+        }
     }
 
     private func stepAnimation() {
@@ -807,7 +864,8 @@ public final class DaozaiViewModel: ObservableObject {
         let idle = SystemEventMonitor.systemIdleSeconds()
         let hour = Calendar.current.component(.hour, from: now)
         let lowBattery = (batteryPercent ?? 100) <= 15 && !isCharging
-        petEngine.updateEnvironment(lowBattery: lowBattery, cpuUsage: performance.cpuUsage, hour: hour)
+        let thermalHot = (performance.socTempCelsius ?? 0) >= 78.0 ? 90.0 : performance.cpuUsage
+        petEngine.updateEnvironment(lowBattery: lowBattery, cpuUsage: thermalHot, hour: hour)
 
         let baseState: PetState
         if nowPlaying.isPlaying {
@@ -901,6 +959,7 @@ public final class DaozaiViewModel: ObservableObject {
             let snap = performanceService.sample()
             performance = snap
             cpuHistory = Array(cpuHistory.dropFirst()) + [snap.cpuUsage]
+            gpuHistory = Array(gpuHistory.dropFirst()) + [snap.gpuUsage ?? 0]
             memHistory = Array(memHistory.dropFirst()) + [snap.memoryPercent]
             netDownHistory = Array(netDownHistory.dropFirst()) + [snap.netDownKBs]
             diskHistory = Array(diskHistory.dropFirst()) + [snap.diskReadMBs + snap.diskWriteMBs]

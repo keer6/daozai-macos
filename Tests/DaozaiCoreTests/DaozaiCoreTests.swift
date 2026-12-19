@@ -161,4 +161,13 @@ struct DaozaiCoreTests {
         #expect(IslandSkin.allCases.contains(.liquidGlass))
         #expect(IslandSkin.liquidGlass.displayName == "液态玻璃")
     }
+
+    @Test("Semantic version comparator handles v-prefix and multi-segment versions")
+    func versionComparator() {
+        #expect(VersionComparator.isNewer("v0.3.0", than: "0.2.0"))
+        #expect(VersionComparator.isNewer("0.10.0", than: "0.2.9"))
+        #expect(VersionComparator.isNewer("v1.0.0", than: "v0.9.9"))
+        #expect(!VersionComparator.isNewer("v0.3.0", than: "0.3.0"))
+        #expect(!VersionComparator.isNewer("v0.2.1", than: "0.3.0"))
+    }
 }

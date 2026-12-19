@@ -3,12 +3,21 @@ import Darwin
 import IOKit
 import DaozaiCore
 
-/// Real native macOS system performance sampler (CPU per-core, Memory, Disk I/O, Network throughput).
+/// Real native macOS system performance sampler:
+/// - CPU total & per-core (Mach `host_processor_info`)
+/// - Apple Silicon / macOS GPU utilization & memory (IOKit `IOAccelerator`)
+/// - SoC die temperature (IOKit HID thermal sensors via safe runtime lookup)
+/// - Live system power in Watts (IOKit `AppleSmartBattery` `PowerTelemetryData`)
+/// - Memory used/total (Mach `host_statistics64`)
+/// - Disk I/O MB/s (IOKit `IOBlockStorageDriver`) & Network KB/s (`getifaddrs`)
 public final class PerformanceService: @unchecked Sendable {
     private var prevCPUInfo: processor_info_array_t?
     private var prevCPUInfoCount: mach_msg_type_number_t = 0
     private var prevNetBytes: (inBytes: UInt64, outBytes: UInt64, time: Date)?
     private var prevDiskBytes: (readBytes: UInt64, writeBytes: UInt64, time: Date)?
+
+    // Cached dynamic HID thermal client handles (Universal arm64/x86_64 safe)
+    private let thermalSampler = HIDThermalSampler()
 
     public init() {
         _ = sampleCPU()
@@ -30,6 +39,11 @@ public final class PerformanceService: @unchecked Sendable {
         snap.perCoreUsage = perCore
         snap.cpuCores = max(perCore.count, ProcessInfo.processInfo.processorCount)
 
+        let (gpuName, gpuUsage, gpuMemGB) = sampleGPU()
+        if let gpuName { snap.gpuName = gpuName }
+        snap.gpuUsage = gpuUsage
+        snap.gpuMemoryGB = gpuMemGB
+
         let (usedGB, totalGB, memPct) = sampleMemory()
         snap.memoryUsedGB = usedGB
         snap.memoryTotalGB = totalGB
@@ -43,10 +57,95 @@ public final class PerformanceService: @unchecked Sendable {
         snap.netDownKBs = downKBs
         snap.netUpKBs = upKBs
 
+        snap.socTempCelsius = thermalSampler.sampleDieTempCelsius()
+        snap.systemPowerWatts = sampleSystemPowerWatts()
+
         let (bat, charging) = SystemEventMonitor.readBattery()
         snap.batteryPercent = bat
         snap.isCharging = charging
         return snap
+    }
+
+    // MARK: - GPU via IOKit IOAccelerator
+
+    private func sampleGPU() -> (name: String?, usage: Double?, memGB: Double?) {
+        var iterator: io_iterator_t = 0
+        guard let matching = IOServiceMatching("IOAccelerator"),
+              IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS
+        else { return (nil, nil, nil) }
+        defer { IOObjectRelease(iterator) }
+
+        var bestName: String?
+        var bestUsage: Double?
+        var bestMemGB: Double?
+
+        var service = IOIteratorNext(iterator)
+        while service != 0 {
+            var propsRef: Unmanaged<CFMutableDictionary>?
+            if IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+               let props = propsRef?.takeRetainedValue() as? [String: Any] {
+                if let model = props["model"] as? String, !model.isEmpty {
+                    bestName = model
+                }
+                if let stats = props["PerformanceStatistics"] as? [String: Any] {
+                    if let devUtil = stats["Device Utilization %"] as? NSNumber {
+                        bestUsage = max(bestUsage ?? 0, min(100, devUtil.doubleValue))
+                    } else if let renUtil = stats["Renderer Utilization %"] as? NSNumber {
+                        bestUsage = max(bestUsage ?? 0, min(100, renUtil.doubleValue))
+                    }
+                    if let inUse = stats["In use system memory"] as? NSNumber {
+                        bestMemGB = inUse.doubleValue / 1_073_741_824.0
+                    } else if let alloc = stats["Alloc system memory"] as? NSNumber {
+                        bestMemGB = alloc.doubleValue / 1_073_741_824.0
+                    }
+                }
+            }
+            IOObjectRelease(service)
+            service = IOIteratorNext(iterator)
+        }
+        return (bestName, bestUsage, bestMemGB)
+    }
+
+    // MARK: - Live System Power (Watts) via AppleSmartBattery PowerTelemetryData
+
+    private func sampleSystemPowerWatts() -> Double? {
+        var iterator: io_iterator_t = 0
+        guard let matching = IOServiceMatching("AppleSmartBattery"),
+              IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == KERN_SUCCESS
+        else { return nil }
+        defer { IOObjectRelease(iterator) }
+
+        var service = IOIteratorNext(iterator)
+        while service != 0 {
+            defer {
+                IOObjectRelease(service)
+                service = IOIteratorNext(iterator)
+            }
+            var propsRef: Unmanaged<CFMutableDictionary>?
+            guard IORegistryEntryCreateCFProperties(service, &propsRef, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+                  let props = propsRef?.takeRetainedValue() as? [String: Any]
+            else { continue }
+
+            // Preferred on Apple Silicon: real-time milliwatt SystemLoad telemetry
+            if let telemetry = props["PowerTelemetryData"] as? [String: Any] {
+                if let sysLoadMW = telemetry["SystemLoad"] as? NSNumber, sysLoadMW.doubleValue > 0 {
+                    return sysLoadMW.doubleValue / 1000.0
+                }
+                if let sysInMW = telemetry["SystemPowerIn"] as? NSNumber, sysInMW.doubleValue > 0 {
+                    return sysInMW.doubleValue / 1000.0
+                }
+            }
+
+            // Fallback: Voltage (mV) * |InstantAmperage| (mA)
+            if let voltageMV = props["Voltage"] as? NSNumber,
+               let ampMA = (props["InstantAmperage"] as? NSNumber) ?? (props["Amperage"] as? NSNumber) {
+                let watts = abs(voltageMV.doubleValue * ampMA.doubleValue) / 1_000_000.0
+                if watts > 0.1 && watts < 300 {
+                    return watts
+                }
+            }
+        }
+        return nil
     }
 
     // MARK: - CPU via Mach host_processor_info
@@ -208,5 +307,92 @@ public final class PerformanceService: @unchecked Sendable {
         let dRead = totalRead >= prev.readBytes ? Double(totalRead - prev.readBytes) : 0
         let dWrite = totalWrite >= prev.writeBytes ? Double(totalWrite - prev.writeBytes) : 0
         return ((dRead / 1_048_576.0) / dt, (dWrite / 1_048_576.0) / dt)
+    }
+}
+
+/// Safe dynamic Apple Silicon HID temperature sensor reader (no private header linking; gracefully returns nil when unavailable).
+private final class HIDThermalSampler {
+    private typealias CreateClientFn = @convention(c) (CFAllocator?) -> Unmanaged<AnyObject>?
+    private typealias SetMatchingFn = @convention(c) (AnyObject, CFDictionary) -> Void
+    private typealias CopyServicesFn = @convention(c) (AnyObject) -> Unmanaged<CFArray>?
+    private typealias CopyPropertyFn = @convention(c) (AnyObject, CFString) -> Unmanaged<AnyObject>?
+    private typealias CopyEventFn = @convention(c) (AnyObject, Int64, Int32, Int64) -> Unmanaged<AnyObject>?
+    private typealias GetFloatValueFn = @convention(c) (AnyObject, UInt32) -> Double
+
+    private let handle: UnsafeMutableRawPointer?
+    private let client: AnyObject?
+    private let copyServices: CopyServicesFn?
+    private let copyProperty: CopyPropertyFn?
+    private let copyEvent: CopyEventFn?
+    private let getFloat: GetFloatValueFn?
+
+    init() {
+        let h = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_LAZY)
+        self.handle = h
+        guard let h,
+              let cSym = dlsym(h, "IOHIDEventSystemClientCreate"),
+              let mSym = dlsym(h, "IOHIDEventSystemClientSetMatching"),
+              let sSym = dlsym(h, "IOHIDEventSystemClientCopyServices"),
+              let pSym = dlsym(h, "IOHIDServiceClientCopyProperty"),
+              let eSym = dlsym(h, "IOHIDServiceClientCopyEvent"),
+              let vSym = dlsym(h, "IOHIDEventGetFloatValue")
+        else {
+            self.client = nil
+            self.copyServices = nil
+            self.copyProperty = nil
+            self.copyEvent = nil
+            self.getFloat = nil
+            return
+        }
+
+        let create = unsafeBitCast(cSym, to: CreateClientFn.self)
+        let setMatch = unsafeBitCast(mSym, to: SetMatchingFn.self)
+        self.copyServices = unsafeBitCast(sSym, to: CopyServicesFn.self)
+        self.copyProperty = unsafeBitCast(pSym, to: CopyPropertyFn.self)
+        self.copyEvent = unsafeBitCast(eSym, to: CopyEventFn.self)
+        self.getFloat = unsafeBitCast(vSym, to: GetFloatValueFn.self)
+
+        if let c = create(kCFAllocatorDefault)?.takeRetainedValue() {
+            let match: [String: Any] = ["PrimaryUsagePage": 0xFF00, "PrimaryUsage": 5]
+            setMatch(c, match as CFDictionary)
+            self.client = c
+        } else {
+            self.client = nil
+        }
+    }
+
+    deinit {
+        if let handle { dlclose(handle) }
+    }
+
+    func sampleDieTempCelsius() -> Double? {
+        guard let client,
+              let copyServices,
+              let copyProperty,
+              let copyEvent,
+              let getFloat,
+              let cfArray = copyServices(client)?.takeRetainedValue()
+        else { return nil }
+
+        let svcs = cfArray as [AnyObject]
+
+        var dieTemps: [Double] = []
+        var fallbackTemps: [Double] = []
+
+        for svc in svcs {
+            let name = ((copyProperty(svc, "Product" as CFString)?.takeRetainedValue()) as? String ?? "").lowercased()
+            guard let ev = copyEvent(svc, 15, 0, 0)?.takeRetainedValue() else { continue }
+            let temp = getFloat(ev, 15 << 16)
+            guard temp > 10.0 && temp < 120.0 else { continue }
+            if name.contains("tdie") || name.contains("soc") {
+                dieTemps.append(temp)
+            } else if !name.contains("battery") {
+                fallbackTemps.append(temp)
+            }
+        }
+
+        let source = dieTemps.isEmpty ? fallbackTemps : dieTemps
+        guard !source.isEmpty else { return nil }
+        return source.reduce(0, +) / Double(source.count)
     }
 }

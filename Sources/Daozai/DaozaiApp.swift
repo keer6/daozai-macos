@@ -14,6 +14,15 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindow: NSWindow?
 
     public static func main() {
+        let args = CommandLine.arguments
+        if let idx = args.firstIndex(of: "--render-previews"), args.indices.contains(idx + 1) {
+            let app = NSApplication.shared
+            app.setActivationPolicy(.prohibited)
+            let outDir = URL(fileURLWithPath: args[idx + 1], isDirectory: true)
+            PreviewRenderer.renderAll(to: outDir)
+            exit(0)
+        }
+
         let app = NSApplication.shared
         let delegate = DaozaiAppDelegate()
         retainedDelegate = delegate
@@ -111,6 +120,11 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         pinItem.state = viewModel.isPinnedOpen ? .on : .off
         menu.addItem(pinItem)
 
+        let fullscreenItem = NSMenuItem(title: "全屏视频/游戏自动隐藏", action: #selector(toggleFullscreenHide), keyEquivalent: "")
+        fullscreenItem.target = self
+        fullscreenItem.state = viewModel.settings.autoHideInFullscreen ? .on : .off
+        menu.addItem(fullscreenItem)
+
         menu.addItem(.separator())
 
         // Display selector submenu
@@ -171,6 +185,10 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         settingsItem.target = self
         menu.addItem(settingsItem)
 
+        let updateItem = NSMenuItem(title: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
+        updateItem.target = self
+        menu.addItem(updateItem)
+
         let quitItem = NSMenuItem(title: "退出岛仔", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
@@ -188,6 +206,15 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
             viewModel.expand()
         }
         rebuildStatusMenu()
+    }
+
+    @objc private func toggleFullscreenHide() {
+        viewModel.settings.autoHideInFullscreen.toggle()
+    }
+
+    @objc private func checkForUpdates() {
+        viewModel.checkForUpdates(userInitiated: true)
+        openSettingsWindow()
     }
 
     @objc private func selectDisplay(_ sender: NSMenuItem) {

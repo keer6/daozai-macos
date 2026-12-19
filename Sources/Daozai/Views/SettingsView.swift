@@ -13,6 +13,7 @@ public struct SettingsView: View {
         case pages = "页面与常驻"
         case daily = "专注与健康"
         case weatherMusic = "天气与歌词"
+        case diagnostics = "权限与体检"
         case about = "关于岛仔"
 
         public var id: String { rawValue }
@@ -23,6 +24,7 @@ public struct SettingsView: View {
             case .pages: return "square.grid.2x2.fill"
             case .daily: return "heart.circle.fill"
             case .weatherMusic: return "cloud.sun.fill"
+            case .diagnostics: return "checkmark.shield.fill"
             case .about: return "info.circle.fill"
             }
         }
@@ -96,6 +98,8 @@ public struct SettingsView: View {
                         dailySection
                     case .weatherMusic:
                         weatherMusicSection
+                    case .diagnostics:
+                        diagnosticsSection
                     case .about:
                         aboutSection
                     }
@@ -203,8 +207,9 @@ public struct SettingsView: View {
 
             Toggle("极简收起模式（仅显示细小药丸条）", isOn: $vm.settings.minimalMode)
             Toggle("MacBook 刘海收起时保持纯黑融合", isOn: $vm.settings.notchPureBlackWhenCollapsed)
+            Toggle("全屏视频 / 游戏时自动隐藏小岛（顶边轻触仍可呼出）", isOn: $vm.settings.autoHideInFullscreen)
             Toggle("鼠标靠近时自动展开", isOn: $vm.settings.hoverToExpand)
-            Toggle("全局快捷键 ⌥Space 展开 / 收起小岛", isOn: $vm.settings.globalHotkeyEnabled)
+            Toggle("全局快捷键 ⌥Space 展开 / 收起（展开后支持 ←/→ 切页、Esc 收起）", isOn: $vm.settings.globalHotkeyEnabled)
             Toggle("在截图和录屏中隐藏岛仔", isOn: $vm.settings.excludeFromCapture)
             Toggle("开机自动启动（SMAppService）", isOn: Binding(
                 get: { loginItemEnabled },
@@ -415,28 +420,185 @@ public struct SettingsView: View {
         }
     }
 
-    // MARK: - About
+    // MARK: - Permissions & Environment Health Checklist
+
+    private var diagnosticsSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("权限与运行环境体检")
+                .font(.title3.bold())
+            Text("按需开启以下能力，无需的功能保持关闭即可，不强制任何敏感权限。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            checkRow(
+                ok: vm.accessibilityTrusted,
+                title: "辅助功能（微信 / QQ / 飞书 / 钉钉角标）",
+                detail: vm.accessibilityTrusted ? "已授权，可实时读取程序坞未读角标并点击直达" : "未授权：开启后可在小岛提示未读角标（不读聊天正文）"
+            ) {
+                HStack(spacing: 6) {
+                    Button("前往授权") { vm.requestAccessibilityPermission() }
+                        .controlSize(.small)
+                    Button("系统设置") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            checkRow(
+                ok: vm.calendarAuthorized,
+                title: "系统日历（EventKit）",
+                detail: vm.calendarAuthorized ? "已连接 macOS 系统日历（iCloud / Google / 飞书等）" : "未授权：仅显示岛仔本机日程"
+            ) {
+                if !vm.calendarAuthorized {
+                    Button("授权日历") { vm.requestCalendarPermission() }
+                        .controlSize(.small)
+                }
+            }
+
+            let hasMediaControl = MediaService.mediaControlBinaryPath() != nil
+            checkRow(
+                ok: hasMediaControl,
+                title: "全局音乐与网易云 / QQ 音乐桥接（media-control）",
+                detail: hasMediaControl
+                    ? "已检测到 media-control，支持网易云、QQ 音乐及浏览器同步歌词"
+                    : "未安装：当前原生支持 Apple Music / Spotify；安装 brew install media-control 可解锁全部播放器"
+            ) {
+                if !hasMediaControl {
+                    Button("复制安装命令") {
+                        let pb = NSPasteboard.general
+                        pb.clearContents()
+                        pb.setString("brew install media-control", forType: .string)
+                        vm.showToast(IslandToast(icon: "doc.on.clipboard.fill", title: "已复制命令", detail: "brew install media-control", accentHex: "#3EACF8"))
+                    }
+                    .controlSize(.small)
+                }
+            }
+
+            checkRow(
+                ok: loginItemEnabled,
+                title: "开机自动启动（SMAppService）",
+                detail: LoginItemService.statusDescription
+            ) {
+                Button(loginItemEnabled ? "关闭自启" : "开启自启") {
+                    if LoginItemService.setEnabled(!loginItemEnabled) {
+                        loginItemEnabled = LoginItemService.isEnabled
+                    }
+                }
+                .controlSize(.small)
+            }
+
+            checkRow(
+                ok: NativeLiquidGlassView.isAvailableAtRuntime,
+                title: "原生 Liquid Glass（macOS 26+ NSGlassEffectView）",
+                detail: NativeLiquidGlassView.isAvailableAtRuntime
+                    ? "当前系统支持原生液态玻璃折射材质"
+                    : "当前 macOS 版本将自动使用 NSVisualEffectView 磨砂毛玻璃"
+            ) {
+                EmptyView()
+            }
+        }
+    }
+
+    private func checkRow<Action: View>(
+        ok: Bool,
+        title: String,
+        detail: String,
+        @ViewBuilder action: () -> Action
+    ) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                .font(.system(size: 16))
+                .foregroundStyle(ok ? DaozaiColors.green : DaozaiColors.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                Text(detail)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 8)
+            action()
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+    }
+
+    // MARK: - About & In-App Updates
 
     private var aboutSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("岛仔 · Daozai for macOS")
                 .font(.title2.bold())
-            Text("版本 0.2.0 · 原生 Swift + SwiftUI + AppKit 复刻版")
+            Text("版本 v\(UpdateService.currentVersion) · 原生 Swift + SwiftUI + AppKit 复刻版")
                 .foregroundStyle(.secondary)
 
-            Text("灵感与设计致敬开源项目 Renly1994/xiaotang-daozai（MIT License）。针对 macOS 重新打造原生透明浮窗、刘海贴合、系统毛玻璃、EventKit 日历、CoreAudio 音量、IOKit 性能与蓝牙电量等体验。")
-                .font(.system(size: 12.5))
+            GroupBox("软件更新（GitHub Releases）") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("启动时自动检查新版本", isOn: $vm.settings.autoCheckUpdates)
+
+                    HStack(spacing: 10) {
+                        Button("检查更新") {
+                            vm.checkForUpdates(userInitiated: true)
+                        }
+                        .disabled(vm.updateStatus == .checking)
+
+                        switch vm.updateStatus {
+                        case .idle:
+                            Text("当前版本 v\(UpdateService.currentVersion)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        case .checking:
+                            ProgressView().controlSize(.small)
+                            Text("正在查询 GitHub Releases…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        case .upToDate(let latest):
+                            Label("已是最新版本（\(latest)）", systemImage: "checkmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(DaozaiColors.green)
+                        case .available(let info):
+                            Label("发现新版本 \(info.tagName)", systemImage: "sparkles")
+                                .font(.caption.bold())
+                                .foregroundStyle(DaozaiColors.green)
+                            Spacer()
+                            if let dmg = info.dmgDownloadURL, let url = URL(string: dmg) {
+                                Button("下载新版 DMG") { NSWorkspace.shared.open(url) }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.small)
+                            }
+                            if let url = URL(string: info.htmlURL) {
+                                Button("更新说明") { NSWorkspace.shared.open(url) }
+                                    .controlSize(.small)
+                            }
+                        case .failed(let msg):
+                            Text(msg)
+                                .font(.caption)
+                                .foregroundStyle(DaozaiColors.orange)
+                        }
+                    }
+                }
+                .padding(6)
+            }
+
+            Text("灵感与设计致敬开源项目 Renly1994/xiaotang-daozai（MIT License）。针对 macOS 重新打造原生透明浮窗、刘海贴合、系统液态玻璃、EventKit 日历、CoreAudio 音量、IOKit 性能（含 Apple Silicon GPU / 温度 / 功耗）与蓝牙电量等体验。")
+                .font(.system(size: 12))
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 10) {
                 Button("打开数据目录") {
                     NSWorkspace.shared.open(DaozaiStorage.baseDirectory)
                 }
-                Button("请求系统日历权限") {
-                    vm.requestCalendarPermission()
+                Button("访问 GitHub 仓库") {
+                    if let url = URL(string: "https://github.com/\(UpdateService.repoSlug)") {
+                        NSWorkspace.shared.open(url)
+                    }
                 }
             }
-            .padding(.top, 4)
+            .padding(.top, 2)
 
             Text("数据保存路径：\(DaozaiStorage.baseDirectory.path)")
                 .font(.caption)

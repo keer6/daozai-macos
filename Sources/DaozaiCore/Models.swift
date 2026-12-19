@@ -132,7 +132,7 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
         case .calendar:
             return CGSize(width: 464, height: 236)
         case .performance:
-            return CGSize(width: 468, height: 264)
+            return CGSize(width: 492, height: 274)
         case .music:
             return CGSize(width: 452, height: 176)
         case .shelf:
@@ -168,6 +168,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var privacyIndicatorsEnabled: Bool = true
     public var globalHotkeyEnabled: Bool = true
     public var notchPureBlackWhenCollapsed: Bool = true
+    public var autoHideInFullscreen: Bool = true
+    public var autoCheckUpdates: Bool = true
 
     public var enabledPages: [IslandPage] = IslandPage.allCases
 
@@ -653,6 +655,9 @@ public struct PerformanceSnapshot: Equatable, Sendable {
     public var cpuUsage: Double = 0            // 0..100
     public var cpuCores: Int = ProcessInfo.processInfo.processorCount
     public var perCoreUsage: [Double] = []
+    public var gpuName: String = "Apple GPU"
+    public var gpuUsage: Double? = nil         // 0..100
+    public var gpuMemoryGB: Double? = nil
     public var memoryUsedGB: Double = 0
     public var memoryTotalGB: Double = Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824.0
     public var memoryPercent: Double = 0       // 0..100
@@ -660,10 +665,51 @@ public struct PerformanceSnapshot: Equatable, Sendable {
     public var diskWriteMBs: Double = 0
     public var netDownKBs: Double = 0
     public var netUpKBs: Double = 0
+    public var socTempCelsius: Double? = nil
+    public var systemPowerWatts: Double? = nil
     public var batteryPercent: Int? = nil
     public var isCharging: Bool = false
 
     public init() {}
+}
+
+// MARK: - Semantic Version & Release Info
+
+public struct ReleaseInfo: Equatable, Sendable {
+    public var tagName: String
+    public var title: String
+    public var notes: String
+    public var htmlURL: String
+    public var dmgDownloadURL: String?
+
+    public init(tagName: String, title: String, notes: String, htmlURL: String, dmgDownloadURL: String? = nil) {
+        self.tagName = tagName
+        self.title = title
+        self.notes = notes
+        self.htmlURL = htmlURL
+        self.dmgDownloadURL = dmgDownloadURL
+    }
+}
+
+public enum VersionComparator {
+    public static func parse(_ raw: String) -> [Int] {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stripped = trimmed.hasPrefix("v") || trimmed.hasPrefix("V") ? String(trimmed.dropFirst()) : trimmed
+        let mainPart = stripped.split(separator: "-", maxSplits: 1).first.map(String.init) ?? stripped
+        return mainPart.split(separator: ".").map { Int($0) ?? 0 }
+    }
+
+    public static func isNewer(_ candidate: String, than current: String) -> Bool {
+        let a = parse(candidate)
+        let b = parse(current)
+        let count = max(a.count, b.count)
+        for i in 0..<count {
+            let av = i < a.count ? a[i] : 0
+            let bv = i < b.count ? b[i] : 0
+            if av != bv { return av > bv }
+        }
+        return false
+    }
 }
 
 // MARK: - Wireless / Bluetooth Devices

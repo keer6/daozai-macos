@@ -63,27 +63,33 @@ public struct CollapsedIslandView: View {
                     .frame(width: 40, height: 26)
                 }
                 if vm.pomodoroRunning {
-                    HStack(spacing: 3) {
-                        Circle()
-                            .fill(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
-                            .frame(width: 5, height: 5)
-                        Text(vm.pomodoroFormatted)
-                            .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                    Button { vm.openPage(.focus) } label: {
+                        HStack(spacing: 3) {
+                            Circle()
+                                .fill(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                                .frame(width: 5, height: 5)
+                            Text(vm.pomodoroFormatted)
+                                .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
+                    .buttonStyle(.plain)
                 } else if vm.settings.showResidentWeather, let w = vm.weather {
-                    HStack(spacing: 3) {
-                        Image(systemName: w.conditionKind.sfSymbol)
-                            .symbolRenderingMode(.multicolor)
-                            .font(.system(size: 10.5))
-                        Text("\(Int(round(w.temperature)))°")
-                            .font(.system(size: 11.5, weight: .medium, design: .rounded).monospacedDigit())
-                            .foregroundStyle(palette.primaryText.opacity(0.92))
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
+                    Button { vm.openPage(.weather) } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: w.conditionKind.sfSymbol)
+                                .symbolRenderingMode(.multicolor)
+                                .font(.system(size: 10.5))
+                            Text("\(Int(round(w.temperature)))°")
+                                .font(.system(size: 11.5, weight: .medium, design: .rounded).monospacedDigit())
+                                .foregroundStyle(palette.primaryText.opacity(0.92))
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
                     }
+                    .buttonStyle(.plain)
                 }
             }
             .padding(.leading, 18)
@@ -111,16 +117,22 @@ public struct CollapsedIslandView: View {
                 }
 
                 if vm.settings.showResidentPerformance {
-                    Text("\(Int(round(vm.performance.cpuUsage)))%")
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundStyle(DaozaiColors.mint)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
+                    Button { vm.openPage(.performance) } label: {
+                        Text("\(Int(round(vm.performance.cpuUsage)))%")
+                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                            .foregroundStyle(DaozaiColors.mint)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 if showWave && vm.nowPlaying.isPlaying {
-                    AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
-                        .frame(width: 16, height: 11)
+                    Button { vm.openPage(.music) } label: {
+                        AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
+                            .frame(width: 16, height: 11)
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 if !vm.unreadBadges.isEmpty {
@@ -187,36 +199,48 @@ public struct CollapsedIslandView: View {
             }
 
             if vm.pomodoroRunning {
-                HStack(spacing: 3) {
-                    Circle()
-                        .fill(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
-                        .frame(width: 5.5, height: 5.5)
-                    Text(vm.pomodoroFormatted)
-                        .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                        .foregroundStyle(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                Button { vm.openPage(.focus) } label: {
+                    HStack(spacing: 3) {
+                        Circle()
+                            .fill(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                            .frame(width: 5.5, height: 5.5)
+                        Text(vm.pomodoroFormatted)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                    }
                 }
+                .buttonStyle(.plain)
             }
 
             if vm.settings.showResidentWeather, let w = vm.weather {
-                HStack(spacing: 3) {
-                    Image(systemName: w.conditionKind.sfSymbol)
-                        .symbolRenderingMode(.multicolor)
-                        .font(.system(size: 11))
-                    Text("\(Int(round(w.temperature)))°")
-                        .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
-                        .foregroundStyle(palette.primaryText.opacity(0.92))
+                Button { vm.openPage(.weather) } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: w.conditionKind.sfSymbol)
+                            .symbolRenderingMode(.multicolor)
+                            .font(.system(size: 11))
+                        Text("\(Int(round(w.temperature)))°")
+                            .font(.system(size: 12, weight: .medium, design: .rounded).monospacedDigit())
+                            .foregroundStyle(palette.primaryText.opacity(0.92))
+                    }
                 }
+                .buttonStyle(.plain)
             }
 
             if vm.settings.showResidentPerformance {
-                Text("CPU \(Int(round(vm.performance.cpuUsage)))%")
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(DaozaiColors.mint)
+                Button { vm.openPage(.performance) } label: {
+                    Text("CPU \(Int(round(vm.performance.cpuUsage)))%")
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .foregroundStyle(DaozaiColors.mint)
+                }
+                .buttonStyle(.plain)
             }
 
             if vm.nowPlaying.isPlaying {
-                AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
-                    .frame(width: 16, height: 11)
+                Button { vm.openPage(.music) } label: {
+                    AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
+                        .frame(width: 16, height: 11)
+                }
+                .buttonStyle(.plain)
             }
 
             if !vm.unreadBadges.isEmpty {
@@ -283,6 +307,10 @@ public struct CollapsedIslandView: View {
         }
         .padding(.horizontal, vm.settings.form == .notch ? 22 : 13)
         .frame(height: 28)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            vm.openPage(.music)
+        }
     }
 
     private func toastHUD(_ toast: IslandToast) -> some View {

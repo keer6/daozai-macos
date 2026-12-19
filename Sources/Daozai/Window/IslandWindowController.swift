@@ -17,11 +17,14 @@ public final class IslandWindowController: NSObject {
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
     private var scrollMonitor: Any?
+    private var keyMonitor: Any?
     private var hoverLeaveTimer: Timer?
     private var pointerTimer: Timer?
     private var lastScrollFlipAt: Date = .distantPast
+    private var lastFullscreenCheckAt: Date = .distantPast
     private var lastHitState: Bool = false
     private var activeScreenName: String = ""
+    private var isFadedForFullscreen: Bool = false
 
     /// Generous transparent canvas hosting both collapsed pill and expanded cards without resizing the NSWindow mid-animation.
     public static let canvasWidth: CGFloat = 620
@@ -78,6 +81,7 @@ public final class IslandWindowController: NSObject {
         if let globalMouseMonitor { NSEvent.removeMonitor(globalMouseMonitor) }
         if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
         if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
         hoverLeaveTimer?.invalidate()
         pointerTimer?.invalidate()
     }
@@ -162,6 +166,23 @@ public final class IslandWindowController: NSObject {
             self?.handleScrollWheel(event)
             return event
         }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
+            guard let self, self.viewModel.isExpanded, !self.viewModel.isEditingInput else { return event }
+            switch event.keyCode {
+            case 123: // Left arrow
+                self.viewModel.previousPage()
+                return nil
+            case 124: // Right arrow
+                self.viewModel.nextPage()
+                return nil
+            case 53: // Escape
+                self.viewModel.isPinnedOpen = false
+                self.viewModel.collapse()
+                return nil
+            default:
+                return event
+            }
+        }
 
         // Low-overhead fallback timer handles file-drag hover over collapsed island and pet eye tracking.
         pointerTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
@@ -223,7 +244,42 @@ public final class IslandWindowController: NSObject {
         )
 
         let isInside = hitRect.contains(CGPoint(x: localX, y: localY))
+        let isPeekingTopEdge = localY >= 0 && localY <= 6 && abs(localX - canvasCenterX) <= 130
         let isDragging = NSEvent.pressedMouseButtons != 0
+
+        // Throttled fullscreen auto-avoidance check (every 0.75s)
+        let now = Date()
+        if now.timeIntervalSince(lastFullscreenCheckAt) >= 0.75 {
+            lastFullscreenCheckAt = now
+            if viewModel.settings.autoHideInFullscreen, let screen = preferredScreen() {
+                viewModel.isFullscreenActive = FullscreenDetector.isFullscreenActive(on: screen)
+            } else {
+                viewModel.isFullscreenActive = false
+            }
+        }
+
+        let shouldHide = viewModel.settings.autoHideInFullscreen
+            && viewModel.isFullscreenActive
+            && !viewModel.isExpanded
+            && !viewModel.isPinnedOpen
+            && !isPeekingTopEdge
+
+        if shouldHide != isFadedForFullscreen {
+            isFadedForFullscreen = shouldHide
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.22
+                panel.animator().alphaValue = shouldHide ? 0.0 : 1.0
+            }
+        }
+
+        if shouldHide {
+            if lastHitState {
+                lastHitState = false
+                panel.ignoresMouseEvents = true
+            }
+            viewModel.isHoveringIsland = false
+            return
+        }
 
         if isInside != lastHitState || viewModel.isEditingInput {
             lastHitState = isInside

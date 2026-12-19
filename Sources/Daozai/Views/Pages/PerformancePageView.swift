@@ -9,37 +9,42 @@ public struct PerformancePageView: View {
         let p = vm.performance
 
         VStack(spacing: 7) {
-            // Top row: CPU card + Memory card (matching Daozai device-status screenshot!)
-            HStack(spacing: 8) {
-                // CPU Card
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Circle().fill(DaozaiColors.mint).frame(width: 5.5, height: 5.5)
+            // Top row: 3 rich Daozai telemetry cards — CPU · GPU · Memory (matching Daozai's iconic 3-card layout!)
+            HStack(spacing: 7) {
+                // 1. CPU Card
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Circle().fill(DaozaiColors.mint).frame(width: 5, height: 5)
                         Text("CPU")
-                            .font(.system(size: 10.5, weight: .semibold))
+                            .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(palette.secondaryText)
-                        Spacer()
-                        Text("\(p.cpuCores) 核")
-                            .font(.system(size: 9.5, design: .rounded))
-                            .foregroundStyle(palette.dimText)
+                        Spacer(minLength: 0)
+                        if let temp = p.socTempCelsius {
+                            Text(String(format: "%.0f°C", temp))
+                                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(temp >= 78 ? DaozaiColors.orange : DaozaiColors.mint)
+                        } else {
+                            Text("\(p.cpuCores)核")
+                                .font(.system(size: 9.5, design: .rounded))
+                                .foregroundStyle(palette.dimText)
+                        }
                     }
 
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 1.5) {
                         Text("\(Int(round(p.cpuUsage)))")
-                            .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
+                            .font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(palette.primaryText)
                         Text("%")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(palette.secondaryText)
                     }
 
                     MiniSparkline(values: vm.cpuHistory, maxValue: 100, color: DaozaiColors.mint)
-                        .frame(height: 24)
+                        .frame(height: 22)
 
-                    // Per-core mini bars
                     if !p.perCoreUsage.isEmpty {
-                        HStack(spacing: 2) {
-                            ForEach(Array(p.perCoreUsage.prefix(16).enumerated()), id: \.offset) { _, usage in
+                        HStack(spacing: 1.5) {
+                            ForEach(Array(p.perCoreUsage.prefix(14).enumerated()), id: \.offset) { _, usage in
                                 GeometryReader { geo in
                                     ZStack(alignment: .bottom) {
                                         Capsule().fill(palette.trackBackground)
@@ -50,41 +55,83 @@ public struct PerformancePageView: View {
                                 }
                             }
                         }
-                        .frame(height: 16)
+                        .frame(height: 15)
                     }
                 }
-                .padding(9)
+                .padding(8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(palette.cardBackground))
 
-                // Memory Card
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack {
-                        Circle().fill(DaozaiColors.yellow).frame(width: 5.5, height: 5.5)
-                        Text("内存")
+                // 2. GPU Card (Apple Silicon / IOAccelerator)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Circle().fill(DaozaiColors.purple).frame(width: 5, height: 5)
+                        Text("GPU")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(palette.secondaryText)
+                        Spacer(minLength: 0)
+                        if let watts = p.systemPowerWatts {
+                            Text(String(format: "%.1fW", watts))
+                                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                .foregroundStyle(DaozaiColors.purple)
+                        }
+                    }
+
+                    HStack(alignment: .firstTextBaseline, spacing: 1.5) {
+                        Text(p.gpuUsage.map { "\(Int(round($0)))" } ?? "--")
+                            .font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(palette.primaryText)
+                        Text("%")
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(palette.secondaryText)
-                        Spacer()
-                        Text(String(format: "%.1f / %.0f GB", p.memoryUsedGB, p.memoryTotalGB))
+                    }
+
+                    MiniSparkline(values: vm.gpuHistory, maxValue: 100, color: DaozaiColors.purple)
+                        .frame(height: 22)
+
+                    VStack(alignment: .leading, spacing: 1.5) {
+                        Text(p.gpuName)
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(palette.secondaryText)
+                            .lineLimit(1)
+                        if let gMem = p.gpuMemoryGB {
+                            Text(String(format: "显存 %.1f GB", gMem))
+                                .font(.system(size: 8.5, design: .rounded))
+                                .foregroundStyle(palette.dimText)
+                        }
+                    }
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(palette.cardBackground))
+
+                // 3. Memory Card
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        Circle().fill(DaozaiColors.yellow).frame(width: 5, height: 5)
+                        Text("内存")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(palette.secondaryText)
+                        Spacer(minLength: 0)
+                        Text(String(format: "%.0fG", p.memoryTotalGB))
                             .font(.system(size: 9.5, design: .rounded))
                             .foregroundStyle(palette.dimText)
                     }
 
-                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 1.5) {
                         Text("\(Int(round(p.memoryPercent)))")
-                            .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
+                            .font(.system(size: 24, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(palette.primaryText)
                         Text("%")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(palette.secondaryText)
                     }
 
                     MiniSparkline(values: vm.memHistory, maxValue: 100, color: DaozaiColors.yellow)
-                        .frame(height: 24)
+                        .frame(height: 22)
 
-                    // Memory pressure bar
                     let avail = max(0, p.memoryTotalGB - p.memoryUsedGB)
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 2.5) {
                         GeometryReader { geo in
                             ZStack(alignment: .leading) {
                                 Capsule().fill(palette.trackBackground)
@@ -93,21 +140,21 @@ public struct PerformancePageView: View {
                                     .frame(width: max(4, geo.size.width * CGFloat(p.memoryPercent / 100.0)))
                             }
                         }
-                        .frame(height: 5)
+                        .frame(height: 4.5)
                         Text(String(format: "可用 %.1f GB", avail))
-                            .font(.system(size: 9.5))
+                            .font(.system(size: 8.5, design: .rounded))
                             .foregroundStyle(palette.dimText)
                     }
                 }
-                .padding(9)
+                .padding(8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(palette.cardBackground))
             }
 
             // Bottom row: Disk I/O + Network throughput
-            HStack(spacing: 8) {
+            HStack(spacing: 7) {
                 HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 2.5) {
                         HStack(spacing: 4) {
                             Circle().fill(DaozaiColors.redTop).frame(width: 5, height: 5)
                             Text("磁盘")
@@ -132,7 +179,7 @@ public struct PerformancePageView: View {
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.cardBackground))
 
                 HStack(spacing: 8) {
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 2.5) {
                         HStack(spacing: 4) {
                             Circle().fill(DaozaiColors.blue).frame(width: 5, height: 5)
                             Text("网络")
@@ -156,7 +203,7 @@ public struct PerformancePageView: View {
                 .frame(maxWidth: .infinity)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.cardBackground))
             }
-            .frame(height: 46)
+            .frame(height: 44)
         }
         .padding(.horizontal, 4)
     }

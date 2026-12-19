@@ -9,8 +9,8 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d "/Applications/Xcode.app/Contents/Develop
 fi
 
 CONFIG="${BUILD_CONFIG:-release}"
-VERSION="${APP_VERSION:-0.2.0}"
-BUILD_NUMBER="${APP_BUILD_NUMBER:-2}"
+VERSION="${APP_VERSION:-0.3.0}"
+BUILD_NUMBER="${APP_BUILD_NUMBER:-3}"
 ARCH_MODE="${ARCH_MODE:-native}"   # native | arm64 | universal
 RUN_AFTER=0
 MAKE_DIST=0

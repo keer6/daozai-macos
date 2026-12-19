@@ -70,7 +70,12 @@ jobs:
           ---
 
           ### 安装说明（macOS 14+）
-          - **推荐**：下载 `Daozai-v{version}-macos-*.dmg`，双击打开后将 **Daozai.app** 拖入 **Applications（应用程序）** 文件夹。
+          - **Homebrew 一键安装**：
+            ```bash
+            brew tap keer6/daozai https://github.com/keer6/daozai-macos
+            brew install --cask daozai
+            ```
+          - **安装包（推荐）**：下载 `Daozai-v{version}-macos-*.dmg`，双击打开后将 **Daozai.app** 拖入 **Applications（应用程序）** 文件夹。
           - **免安装压缩包**：下载 `Daozai-v{version}-macos-*.zip`，解压后直接运行。
           - **首次打开提示「已损坏 / 无法验证开发者」**：本开源版本暂未购买商业 Apple Developer ID 公证，可右键 App →「打开」，或在终端执行：
             ```bash
@@ -95,4 +100,54 @@ jobs:
             gh release create "$TAG" build/dist/* \
               --title "岛仔 · Daozai for macOS $TAG" \
               --notes-file release-notes.md
+          fi
+
+      - name: Update Homebrew Cask on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ steps.meta.outputs.version }}"
+          DMG_FILE="$(ls build/dist/Daozai-v${VERSION}-macos-*.dmg | head -n 1)"
+          DMG_NAME="$(basename "$DMG_FILE")"
+          DMG_SHA="$(shasum -a 256 "$DMG_FILE" | awk '{print $1}')"
+          echo "Updating Casks/daozai.rb -> version=${VERSION}, file=${DMG_NAME}, sha256=${DMG_SHA}"
+
+          git fetch origin main
+          git checkout -B main origin/main
+
+          python3 - "$VERSION" "$DMG_NAME" "$DMG_SHA" << 'PYEOF'
+          import pathlib, sys
+
+          version, dmg_name, dmg_sha = sys.argv[1], sys.argv[2], sys.argv[3]
+          dmg_template = dmg_name.replace(f"v{version}", "v#{version}")
+
+          cask = f'''cask "daozai" do
+            version "{version}"
+            sha256 "{dmg_sha}"
+
+            url "https://github.com/keer6/daozai-macos/releases/download/v#{{version}}/{dmg_template}"
+            name "岛仔 Daozai for macOS"
+            desc "Native Swift/SwiftUI macOS Dynamic Island widget inspired by xiaotang-daozai"
+            homepage "https://github.com/keer6/daozai-macos"
+
+            depends_on macos: ">= :sonoma"
+
+            app "Daozai.app"
+
+            zap trash: [
+              "~/Library/Application Support/Daozai",
+            ]
+          end
+          '''
+          pathlib.Path("Casks/daozai.rb").write_text(cask, encoding="utf-8")
+          PYEOF
+
+          cat Casks/daozai.rb
+
+          if ! git diff --quiet Casks/daozai.rb; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add Casks/daozai.rb
+            git commit -m "chore(cask): bump daozai cask to v${VERSION} [skip ci]"
+            git push origin main
           fi
