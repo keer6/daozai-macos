@@ -90,8 +90,11 @@ cd daozai-macos
 # 运行核心单元测试
 DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test
 
+# （推荐，仅需执行一次）生成本机固定签名证书，让重新编译后系统权限不再重复弹窗
+chmod +x scripts/setup-local-cert.sh scripts/bundle.sh
+./scripts/setup-local-cert.sh
+
 # 编译 Release 版本、打包为 build/Daozai.app 并立即启动
-chmod +x scripts/bundle.sh
 ./scripts/bundle.sh --release --run
 
 # 本地生成发布产物（build/dist/ 下的 .dmg、.zip 与 SHA256SUMS.txt）

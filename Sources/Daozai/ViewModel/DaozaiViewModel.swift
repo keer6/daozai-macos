@@ -1074,12 +1074,6 @@ public final class DaozaiViewModel: ObservableObject {
         refreshAudioOutputs()
         refreshWeather()
         refreshBluetooth()
-        if !calendarAuthorized {
-            // Delay slightly so panel appears cleanly before macOS permission sheet if needed
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
-                self?.requestCalendarPermission()
-            }
-        }
         if settings.autoCheckUpdates {
             DispatchQueue.main.asyncAfter(deadline: .now() + 10.0) { [weak self] in
                 self?.checkForUpdates(userInitiated: false)

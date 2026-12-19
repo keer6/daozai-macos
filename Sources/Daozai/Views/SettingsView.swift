@@ -81,6 +81,30 @@ public struct SettingsView: View {
                 }
 
                 Spacer()
+
+                Divider()
+                    .padding(.horizontal, 6)
+
+                Button {
+                    NSApp.terminate(nil)
+                } label: {
+                    HStack(spacing: 7) {
+                        Image(systemName: "power")
+                            .font(.system(size: 12, weight: .semibold))
+                            .frame(width: 18)
+                        Text("退出岛仔")
+                            .font(.system(size: 12.5, weight: .medium))
+                        Spacer()
+                        Text("⌘Q")
+                            .font(.system(size: 10.5, design: .rounded))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .foregroundStyle(DaozaiColors.redTop)
+                }
+                .buttonStyle(.plain)
+                .padding(.bottom, 8)
             }
             .padding(.horizontal, 8)
             .frame(width: 164)

@@ -43,6 +43,26 @@ public struct IslandRootView: View {
                         .transition(.opacity)
                 }
             }
+            .contextMenu {
+                Button(viewModel.isExpanded ? "收起小岛" : "展开小岛") {
+                    viewModel.toggleExpand()
+                }
+                Button(viewModel.isPinnedOpen ? "取消保持展开" : "保持展开") {
+                    viewModel.isPinnedOpen.toggle()
+                    if viewModel.isPinnedOpen { viewModel.expand() }
+                }
+                Button(viewModel.keepAwakeActive ? "关闭保持亮屏（防休眠）" : "开启保持亮屏（防休眠）") {
+                    viewModel.toggleKeepAwake()
+                }
+                Divider()
+                Button("设置…") {
+                    viewModel.onOpenSettings?()
+                }
+                Divider()
+                Button("退出岛仔", role: .destructive) {
+                    NSApp.terminate(nil)
+                }
+            }
             .frame(width: visualSize.width, height: visualSize.height)
             .padding(.top, topPad)
             .onDrop(of: [.fileURL], isTargeted: nil) { providers in

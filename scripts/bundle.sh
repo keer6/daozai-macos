@@ -9,8 +9,8 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d "/Applications/Xcode.app/Contents/Develop
 fi
 
 CONFIG="${BUILD_CONFIG:-release}"
-VERSION="${APP_VERSION:-0.5.0}"
-BUILD_NUMBER="${APP_BUILD_NUMBER:-5}"
+VERSION="${APP_VERSION:-0.5.1}"
+BUILD_NUMBER="${APP_BUILD_NUMBER:-6}"
 ARCH_MODE="${ARCH_MODE:-native}"   # native | arm64 | universal
 RUN_AFTER=0
 MAKE_DIST=0
@@ -114,12 +114,22 @@ cat > "$CONTENTS_DIR/Info.plist" << EOF
 </plist>
 EOF
 
-# Use an explicit signing identity via CODESIGN_IDENTITY (recommended so macOS TCC permissions
-# survive rebuilds); otherwise default to fast ad-hoc signing (-).
-SIGN_IDENTITY="${CODESIGN_IDENTITY:--}"
+# Signing resolution:
+# 1. Explicit CODESIGN_IDENTITY env var wins.
+# 2. For local builds (non-dist), auto-use "Daozai Local Signing" if installed via scripts/setup-local-cert.sh
+#    so macOS TCC permissions (Accessibility, Calendar, Automation) persist across rebuilds!
+# 3. Otherwise fall back to fast ad-hoc signing (-).
+if [ -n "${CODESIGN_IDENTITY:-}" ]; then
+    SIGN_IDENTITY="$CODESIGN_IDENTITY"
+elif [ "$MAKE_DIST" -eq 0 ] && security find-certificate -c "Daozai Local Signing" >/dev/null 2>&1; then
+    SIGN_IDENTITY="Daozai Local Signing"
+else
+    SIGN_IDENTITY="-"
+fi
+
 if [ "$SIGN_IDENTITY" != "-" ]; then
-    echo "==> Signing with identity: $SIGN_IDENTITY"
-    if ! codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_DIR"; then
+    echo "==> Signing with stable identity: $SIGN_IDENTITY"
+    if ! codesign --force --deep --timestamp=none --sign "$SIGN_IDENTITY" "$APP_DIR"; then
         echo "==> Signing with $SIGN_IDENTITY failed; falling back to ad-hoc signature (-)"
         codesign --force --deep --sign - "$APP_DIR" >/dev/null 2>&1 || true
     fi
