@@ -11,6 +11,7 @@ import DaozaiCore
 @MainActor
 public final class SystemEventMonitor {
     public var onVolumeChanged: ((Double, Bool) -> Void)?
+    public var onBrightnessChanged: ((Double) -> Void)?
     public var onCapsLockChanged: ((Bool) -> Void)?
     public var onNetworkChanged: ((Bool, String) -> Void)?
     public var onBatteryChanged: ((Int?, Bool, Bool) -> Void)? // percent, isCharging, chargingStateChanged
@@ -18,6 +19,7 @@ public final class SystemEventMonitor {
 
     public private(set) var volume: Double = 0.5
     public private(set) var isMuted: Bool = false
+    public private(set) var brightness: Double? = nil
     public private(set) var capsLockOn: Bool = false
     public private(set) var networkConnected: Bool = true
     public private(set) var networkKind: String = "Wi-Fi"
@@ -27,6 +29,7 @@ public final class SystemEventMonitor {
 
     private let pathMonitor = NWPathMonitor()
     private let pathQueue = DispatchQueue(label: "com.daozai.network-monitor")
+    private let brightnessReader = DisplayBrightnessReader()
     private var pollTimer: Timer?
     private var initialized = false
 
@@ -34,6 +37,7 @@ public final class SystemEventMonitor {
         let initialVol = Self.readSystemVolume()
         volume = initialVol.0
         isMuted = initialVol.1
+        brightness = brightnessReader.readMainBrightness()
         capsLockOn = NSEvent.modifierFlags.contains(.capsLock)
         let initialBat = Self.readBattery()
         batteryPercent = initialBat.0
@@ -106,6 +110,18 @@ public final class SystemEventMonitor {
             isMuted = newMuted
             if initialized {
                 onVolumeChanged?(newVol, newMuted)
+            }
+        }
+
+        // 1.5. Screen Brightness (built-in Apple display via safe dynamic DisplayServices lookup)
+        if let newB = brightnessReader.readMainBrightness() {
+            if let prevB = brightness, abs(newB - prevB) >= 0.015 {
+                brightness = newB
+                if initialized {
+                    onBrightnessChanged?(newB)
+                }
+            } else if brightness == nil {
+                brightness = newB
             }
         }
 
@@ -240,5 +256,35 @@ public final class SystemEventMonitor {
             }
         }
         return (nil, false)
+    }
+}
+
+/// Safe dynamic screen brightness reader (`DisplayServicesGetBrightness`, zero private-header linking).
+private final class DisplayBrightnessReader {
+    private typealias GetBrightnessFn = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
+
+    private let handle: UnsafeMutableRawPointer?
+    private let getBrightness: GetBrightnessFn?
+
+    init() {
+        let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY)
+        self.handle = h
+        if let h, let sym = dlsym(h, "DisplayServicesGetBrightness") {
+            self.getBrightness = unsafeBitCast(sym, to: GetBrightnessFn.self)
+        } else {
+            self.getBrightness = nil
+        }
+    }
+
+    deinit {
+        if let handle { dlclose(handle) }
+    }
+
+    func readMainBrightness() -> Double? {
+        guard let getBrightness else { return nil }
+        var value: Float = 0
+        let rc = getBrightness(CGMainDisplayID(), &value)
+        guard rc == 0, value.isFinite else { return nil }
+        return Double(max(0, min(1, value)))
     }
 }

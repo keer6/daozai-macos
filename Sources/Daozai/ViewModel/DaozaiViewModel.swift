@@ -34,6 +34,7 @@ public final class DaozaiViewModel: ObservableObject {
     @Published public var isHoveringIsland: Bool = false
     @Published public var isPinnedOpen: Bool = false
     @Published public var isFullscreenActive: Bool = false
+    @Published public var keepAwakeActive: Bool = false
     @Published public var updateStatus: UpdateCheckStatus = .idle
     @Published public var isEditingInput: Bool = false {
         didSet {
@@ -67,6 +68,7 @@ public final class DaozaiViewModel: ObservableObject {
     @Published public var lyricsLoading: Bool = false
     @Published public var systemVolume: Double = 0.5
     @Published public var systemMuted: Bool = false
+    @Published public var audioOutputDevices: [AudioOutputDevice] = []
     private var lastFetchedLyricsKey: String = ""
     private var lastArtworkKey: String = ""
 
@@ -102,6 +104,8 @@ public final class DaozaiViewModel: ObservableObject {
 
     // MARK: - Performance & Telemetry
     @Published public var performance: PerformanceSnapshot = PerformanceSnapshot()
+    @Published public var performanceDetailMode: PerformanceDetailMode = .overview
+    @Published public var topProcesses: [TopProcessItem] = []
     @Published public var cpuHistory: [Double] = Array(repeating: 0, count: 32)
     @Published public var gpuHistory: [Double] = Array(repeating: 0, count: 32)
     @Published public var memHistory: [Double] = Array(repeating: 0, count: 32)
@@ -132,6 +136,7 @@ public final class DaozaiViewModel: ObservableObject {
     private let dockBadgeService = DockBadgeService()
     private let hotkeyService = GlobalHotkeyService()
     private let updateService = UpdateService()
+    private let keepAwakeService = KeepAwakeService()
 
     // MARK: - Callbacks
     public var onSettingsChanged: (() -> Void)?
@@ -148,6 +153,11 @@ public final class DaozaiViewModel: ObservableObject {
     private var targetGaze: (Double, Double) = (0, 0)
     private var lastWaterReminderAt: Date = Date()
     private var lastStandReminderAt: Date = Date()
+    private var lastEventCheckAt: Date = .distantPast
+    private var alertedCalendarEventIDs: Set<String> = []
+    private var knownBluetoothDeviceIDs: Set<String> = []
+    private var bluetoothWarmedUp: Bool = false
+    private var topProcessSampling: Bool = false
 
     public init() {
         let loadedSettings = DaozaiStorage.load(AppSettings.self, from: "settings.json") ?? AppSettings()
@@ -192,7 +202,7 @@ public final class DaozaiViewModel: ObservableObject {
         let notchH = max(32, hardwareNotchHeight)
 
         if isExpanded {
-            let base = currentPage.expandedSize
+            let base = settings.uniformExpandedSize ? IslandPage.unifiedExpandedSize : currentPage.expandedSize
             let notchFlarePad: CGFloat = settings.form == .notch ? 36 : 0
             let extraH: CGFloat = notchActive ? max(0, notchH - 22) : 0
             return CGSize(width: base.width + notchFlarePad, height: base.height + extraH)
@@ -234,6 +244,7 @@ public final class DaozaiViewModel: ObservableObject {
         if !unreadBadges.isEmpty { width += CGFloat(min(3, unreadBadges.count)) * 28 }
         if nowPlaying.isPlaying { width += 24 }
         if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { width += 14 }
+        if keepAwakeActive { width += 18 }
         if settings.form == .notch { width += 18 }
         return CGSize(width: min(460, max(136, width)), height: 30)
     }
@@ -250,6 +261,7 @@ public final class DaozaiViewModel: ObservableObject {
         if settings.showResidentPerformance { rightWing += 46 }
         if !unreadBadges.isEmpty { rightWing += CGFloat(min(2, unreadBadges.count)) * 34 }
         if includeWaveInWing && nowPlaying.isPlaying { rightWing += 26 }
+        if keepAwakeActive { rightWing += 18 }
         if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { rightWing += 16 }
         rightWing += 24
 
@@ -331,6 +343,12 @@ public final class DaozaiViewModel: ObservableObject {
 
     public func selectPage(_ page: IslandPage) {
         guard enabledPages.contains(page) else { return }
+        if page != .performance && performanceDetailMode != .overview {
+            performanceDetailMode = .overview
+        }
+        if page == .music {
+            refreshAudioOutputs()
+        }
         withAnimation(.spring(response: 0.30, dampingFraction: 0.80)) {
             currentPage = page
         }
@@ -417,6 +435,73 @@ public final class DaozaiViewModel: ObservableObject {
         nowPlaying.position = seconds
         nowPlaying.sampledAt = Date()
         mediaService.seek(sourceApp: nowPlaying.sourceApp, to: seconds)
+    }
+
+    public func adjustLyricsOffset(by delta: Double) {
+        let next = max(-5.0, min(5.0, ((settings.lyricsOffsetSeconds + delta) * 10).rounded() / 10))
+        settings.lyricsOffsetSeconds = next
+    }
+
+    public func resetLyricsOffset() {
+        settings.lyricsOffsetSeconds = 0.0
+    }
+
+    public func refreshAudioOutputs() {
+        audioOutputDevices = AudioOutputService.listOutputDevices()
+    }
+
+    public func selectAudioOutput(_ device: AudioOutputDevice) {
+        guard AudioOutputService.setDefaultOutputDevice(id: device.id) else { return }
+        refreshAudioOutputs()
+        let (vol, muted) = SystemEventMonitor.readSystemVolume()
+        systemVolume = vol
+        systemMuted = muted
+        showToast(IslandToast(
+            icon: device.transportKind.symbolName,
+            title: "音频输出已切换",
+            detail: device.name,
+            accentHex: "#3EACF8",
+            duration: 2.2
+        ))
+    }
+
+    // MARK: - Keep-Awake (Caffeinate) & Performance Drill-Down
+
+    public func toggleKeepAwake() {
+        keepAwakeActive = keepAwakeService.toggle()
+        onSettingsChanged?()
+        showToast(IslandToast(
+            icon: keepAwakeActive ? "cup.and.saucer.fill" : "moon.zzz.fill",
+            title: keepAwakeActive ? "保持亮屏已开启" : "已恢复自动休眠",
+            detail: keepAwakeActive ? "屏幕不会自动息屏" : "防休眠已关闭",
+            accentHex: keepAwakeActive ? "#FFC43D" : "#8E8E99",
+            duration: 2.2
+        ))
+    }
+
+    public func releaseKeepAwake() {
+        keepAwakeActive = keepAwakeService.setEnabled(false)
+    }
+
+    public func openPerformanceDrillDown(_ mode: PerformanceDetailMode) {
+        performanceDetailMode = mode
+        if mode != .overview {
+            refreshTopProcesses()
+        }
+    }
+
+    public func refreshTopProcesses() {
+        guard performanceDetailMode != .overview, !topProcessSampling else { return }
+        let sortByCPU = (performanceDetailMode == .topCPU)
+        topProcessSampling = true
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let sampled = PerformanceService.sampleTopProcesses(sortByCPU: sortByCPU, limit: 5)
+            Task { @MainActor in
+                guard let self else { return }
+                self.topProcesses = sampled
+                self.topProcessSampling = false
+            }
+        }
     }
 
     public func setVolume(_ value: Double) {
@@ -531,11 +616,25 @@ public final class DaozaiViewModel: ObservableObject {
         DaozaiStorage.save(shelfItems, to: "shelf.json")
     }
 
+    public func airdropShelfItems(_ items: [ShelfItem]) {
+        let urls = items.filter(\.exists).map(\.url)
+        guard !urls.isEmpty else {
+            showToast(IslandToast(icon: "exclamationmark.triangle", title: "文件不存在", detail: "请重新拖入文件", accentHex: "#FF8A3D", duration: 2.0))
+            return
+        }
+        guard let service = NSSharingService(named: .sendViaAirDrop) else {
+            showToast(IslandToast(icon: "wifi.slash", title: "隔空投送不可用", detail: "请确认已开启 Wi-Fi 与蓝牙", accentHex: "#FF8A3D", duration: 2.4))
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        service.perform(withItems: urls)
+    }
+
     public func copyClipboardEntry(_ entry: ClipboardEntry) {
-        clipboardService.copyToPasteboard(entry.text)
+        clipboardService.copyEntryToPasteboard(entry)
         showToast(IslandToast(
-            icon: "doc.on.clipboard.fill",
-            title: "已重新复制",
+            icon: entry.isImage ? "photo.on.rectangle.angled" : "doc.on.clipboard.fill",
+            title: entry.isImage ? "已复制图片" : "已重新复制",
             detail: String(entry.text.prefix(18)),
             accentHex: "#A288FF",
             duration: 1.8
@@ -637,8 +736,31 @@ public final class DaozaiViewModel: ObservableObject {
         bluetoothScanning = true
         bluetoothService.scanDevices { [weak self] devices in
             Task { @MainActor in
-                self?.bluetoothDevices = devices
-                self?.bluetoothScanning = false
+                guard let self else { return }
+                let currentIDs = Set(devices.map(\.id))
+                if self.bluetoothWarmedUp && self.settings.bluetoothConnectToast && !self.screenLocked {
+                    let newlyConnected = devices.filter { !self.knownBluetoothDeviceIDs.contains($0.id) }
+                    if let first = newlyConnected.first {
+                        let detail: String
+                        if let pct = first.primaryBattery {
+                            detail = "已连接 · 电量 \(pct)%"
+                        } else {
+                            detail = "蓝牙已连接"
+                        }
+                        self.showToast(IslandToast(
+                            icon: first.kind.sfSymbol,
+                            title: first.name,
+                            detail: detail,
+                            progress: first.primaryBattery.map { Double($0) / 100.0 },
+                            accentHex: "#30D158",
+                            duration: 3.2
+                        ))
+                    }
+                }
+                self.knownBluetoothDeviceIDs = currentIDs
+                self.bluetoothWarmedUp = true
+                self.bluetoothDevices = devices
+                self.bluetoothScanning = false
             }
         }
     }
@@ -696,12 +818,9 @@ public final class DaozaiViewModel: ObservableObject {
     }
 
     private func syncGlobalHotkey() {
-        if settings.globalHotkeyEnabled {
-            hotkeyService.registerOptionSpace { [weak self] in
-                self?.toggleExpand()
-            }
-        } else {
-            hotkeyService.unregister()
+        let effective: GlobalHotkeyOption = settings.globalHotkeyEnabled ? settings.globalHotkey : .disabled
+        hotkeyService.register(effective) { [weak self] in
+            self?.toggleExpand()
         }
     }
 
@@ -735,6 +854,18 @@ public final class DaozaiViewModel: ObservableObject {
                 detail: muted ? "静音" : "\(pct)%",
                 progress: muted ? 0 : vol,
                 accentHex: "#3EACF8",
+                duration: 1.8
+            ))
+        }
+        systemMonitor.onBrightnessChanged = { [weak self] level in
+            guard let self, self.settings.brightnessHUDEnabled else { return }
+            let pct = Int(round(level * 100))
+            self.showToast(IslandToast(
+                icon: pct >= 50 ? "sun.max.fill" : "sun.min.fill",
+                title: "屏幕亮度",
+                detail: "\(pct)%",
+                progress: level,
+                accentHex: "#FFC43D",
                 duration: 1.8
             ))
         }
@@ -839,6 +970,7 @@ public final class DaozaiViewModel: ObservableObject {
 
     private func requestInitialData() {
         pollMedia()
+        refreshAudioOutputs()
         refreshWeather()
         refreshBluetooth()
         if !calendarAuthorized {
@@ -951,6 +1083,29 @@ public final class DaozaiViewModel: ObservableObject {
             if privacy.microphoneInUse != microphoneInUse { microphoneInUse = privacy.microphoneInUse }
         }
 
+        // Upcoming calendar event alert check (every 30s)
+        if settings.upcomingEventAlertMinutes > 0, now.timeIntervalSince(lastEventCheckAt) >= 30 {
+            lastEventCheckAt = now
+            let windowSec = Double(settings.upcomingEventAlertMinutes * 60)
+            for ev in calendarEvents where !ev.isAllDay && !alertedCalendarEventIDs.contains(ev.id) {
+                let remaining = ev.startDate.timeIntervalSince(now)
+                if remaining >= 20 && remaining <= windowSec + 30 {
+                    alertedCalendarEventIDs.insert(ev.id)
+                    let mins = max(1, Int(ceil(remaining / 60.0)))
+                    showToast(IslandToast(
+                        icon: "calendar.badge.clock",
+                        title: "\(mins) 分钟后日程",
+                        detail: ev.title,
+                        accentHex: "#3EACF8",
+                        duration: 5.0
+                    ))
+                    NSSound(named: "Pop")?.play()
+                    sendLocalNotification(title: "日程即将开始（\(mins) 分钟后）", body: ev.title)
+                    break
+                }
+            }
+        }
+
         // Telemetry sampling (only when performance page visible or resident perf enabled or every 3s for pet fan)
         let shouldSamplePerf = (isExpanded && currentPage == .performance)
             || settings.showResidentPerformance
@@ -963,6 +1118,9 @@ public final class DaozaiViewModel: ObservableObject {
             memHistory = Array(memHistory.dropFirst()) + [snap.memoryPercent]
             netDownHistory = Array(netDownHistory.dropFirst()) + [snap.netDownKBs]
             diskHistory = Array(diskHistory.dropFirst()) + [snap.diskReadMBs + snap.diskWriteMBs]
+        }
+        if isExpanded && currentPage == .performance && performanceDetailMode != .overview && (Int(animationTime) % 2 == 0) {
+            refreshTopProcesses()
         }
     }
 

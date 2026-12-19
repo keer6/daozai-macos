@@ -2,8 +2,8 @@ import Foundation
 import AppKit
 import DaozaiCore
 
-/// Native macOS clipboard history watcher that skips password-manager concealed entries
-/// and highlights verification codes automatically.
+/// Native macOS clipboard history watcher that skips password-manager concealed entries,
+/// highlights verification codes automatically, and stores lightweight PNG thumbnails for copied images/screenshots.
 @MainActor
 public final class ClipboardService {
     private let fileName = "clipboard.json"
@@ -19,13 +19,28 @@ public final class ClipboardService {
         NSPasteboard.PasteboardType("com.agilebits.onepassword")
     ]
 
+    public static var imagesDirectory: URL {
+        let dir = DaozaiStorage.baseDirectory.appendingPathComponent("clipboard_images", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    public static func imageURL(for fileName: String) -> URL {
+        imagesDirectory.appendingPathComponent(fileName)
+    }
+
     public var onEntriesChanged: (([ClipboardEntry]) -> Void)?
     public var onVerificationCodeDetected: ((String) -> Void)?
     public private(set) var entries: [ClipboardEntry] = []
 
     public init() {
         lastChangeCount = NSPasteboard.general.changeCount
-        entries = DaozaiStorage.load([ClipboardEntry].self, from: fileName) ?? []
+        let loaded = DaozaiStorage.load([ClipboardEntry].self, from: fileName) ?? []
+        // Drop orphaned image entries whose cached file no longer exists
+        entries = loaded.filter { entry in
+            guard let imgFile = entry.imageFileName else { return true }
+            return FileManager.default.fileExists(atPath: Self.imageURL(for: imgFile).path)
+        }
     }
 
     public func start() {
@@ -51,6 +66,20 @@ public final class ClipboardService {
         lastChangeCount = pb.changeCount
     }
 
+    public func copyEntryToPasteboard(_ entry: ClipboardEntry) {
+        if let imgFile = entry.imageFileName {
+            let url = Self.imageURL(for: imgFile)
+            guard let data = try? Data(contentsOf: url), let image = NSImage(data: data) else { return }
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.writeObjects([image])
+            pb.setData(data, forType: .png)
+            lastChangeCount = pb.changeCount
+        } else {
+            copyToPasteboard(entry.text)
+        }
+    }
+
     public func togglePin(_ id: UUID) {
         guard let idx = entries.firstIndex(where: { $0.id == id }) else { return }
         entries[idx].pinned.toggle()
@@ -58,11 +87,17 @@ public final class ClipboardService {
     }
 
     public func remove(_ id: UUID) {
+        for entry in entries where entry.id == id {
+            deleteImageFileIfNeeded(entry)
+        }
         entries.removeAll { $0.id == id }
         sortAndPersist()
     }
 
     public func clearUnpinned() {
+        for entry in entries where !entry.pinned {
+            deleteImageFileIfNeeded(entry)
+        }
         entries.removeAll { !$0.pinned }
         sortAndPersist()
     }
@@ -77,30 +112,109 @@ public final class ClipboardService {
             return
         }
 
-        guard let raw = pb.string(forType: .string) else { return }
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, raw.count <= 8000 else { return }
+        // 1. Prefer copied text when present (and not purely a file icon + filename pair? Allow normal text first)
+        if let raw = pb.string(forType: .string) {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty, raw.count <= 8000 {
+                if ignoreNextText == raw {
+                    ignoreNextText = nil
+                    return
+                }
+                var wasPinned = false
+                if let existingIdx = entries.firstIndex(where: { !$0.isImage && $0.text == raw }) {
+                    wasPinned = entries[existingIdx].pinned
+                    entries.remove(at: existingIdx)
+                }
 
-        if ignoreNextText == raw {
-            ignoreNextText = nil
+                let entry = ClipboardEntry(text: raw, copiedAt: Date(), pinned: wasPinned)
+                entries.insert(entry, at: 0)
+                trimToLimit()
+                sortAndPersist()
+
+                if let code = entry.detectedCode {
+                    onVerificationCodeDetected?(code)
+                }
+                return
+            }
+        }
+
+        // 2. Capture copied images / screenshots (PNG / TIFF) when no text was copied
+        guard pb.canReadObject(forClasses: [NSImage.self], options: nil),
+              let image = NSImage(pasteboard: pb)
+        else { return }
+
+        guard let (pngData, width, height) = encodeCompactPNG(image: image, maxDimension: 1200),
+              width >= 8, height >= 8
+        else { return }
+
+        let entryID = UUID()
+        let imgFileName = "\(entryID.uuidString).png"
+        let dest = Self.imageURL(for: imgFileName)
+        do {
+            try pngData.write(to: dest, options: .atomic)
+        } catch {
             return
         }
 
-        // Deduplicate existing entry while preserving pinned flag
-        var wasPinned = false
-        if let existingIdx = entries.firstIndex(where: { $0.text == raw }) {
-            wasPinned = entries[existingIdx].pinned
-            entries.remove(at: existingIdx)
-        }
-
-        let entry = ClipboardEntry(text: raw, copiedAt: Date(), pinned: wasPinned)
+        let entry = ClipboardEntry(
+            id: entryID,
+            text: "图片 \(width)×\(height)",
+            copiedAt: Date(),
+            pinned: false,
+            detectedCode: nil,
+            imageFileName: imgFileName,
+            imageWidth: width,
+            imageHeight: height
+        )
         entries.insert(entry, at: 0)
         trimToLimit()
         sortAndPersist()
+    }
 
-        if let code = entry.detectedCode {
-            onVerificationCodeDetected?(code)
+    private func encodeCompactPNG(image: NSImage, maxDimension: CGFloat) -> (Data, Int, Int)? {
+        guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let origW = cgImage.width
+        let origH = cgImage.height
+        guard origW > 0, origH > 0 else { return nil }
+
+        let maxSide = CGFloat(max(origW, origH))
+        let scale = maxSide > maxDimension ? (maxDimension / maxSide) : 1.0
+        let targetW = max(1, Int(round(CGFloat(origW) * scale)))
+        let targetH = max(1, Int(round(CGFloat(origH) * scale)))
+
+        let rep: NSBitmapImageRep
+        if scale < 0.999 {
+            guard let resized = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: targetW,
+                pixelsHigh: targetH,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            ) else { return nil }
+            NSGraphicsContext.saveGraphicsState()
+            if let ctx = NSGraphicsContext(bitmapImageRep: resized) {
+                NSGraphicsContext.current = ctx
+                ctx.imageInterpolation = .high
+                image.draw(in: NSRect(x: 0, y: 0, width: targetW, height: targetH), from: .zero, operation: .copy, fraction: 1.0)
+            }
+            NSGraphicsContext.restoreGraphicsState()
+            rep = resized
+        } else {
+            rep = NSBitmapImageRep(cgImage: cgImage)
         }
+
+        guard let data = rep.representation(using: .png, properties: [:]) else { return nil }
+        return (data, origW, origH)
+    }
+
+    private func deleteImageFileIfNeeded(_ entry: ClipboardEntry) {
+        guard let imgFile = entry.imageFileName else { return }
+        try? FileManager.default.removeItem(at: Self.imageURL(for: imgFile))
     }
 
     private func trimToLimit() {
@@ -108,6 +222,9 @@ public final class ClipboardService {
         var unpinned = entries.filter { !$0.pinned }
         let allowedUnpinned = max(0, maxEntries - pinned.count)
         if unpinned.count > allowedUnpinned {
+            for dropped in unpinned.dropFirst(allowedUnpinned) {
+                deleteImageFileIfNeeded(dropped)
+            }
             unpinned = Array(unpinned.prefix(allowedUnpinned))
         }
         entries = pinned + unpinned

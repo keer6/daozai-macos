@@ -1,8 +1,9 @@
 import Foundation
 import Carbon
+import DaozaiCore
 
-/// Registers a global macOS shortcut (`Option + Space`) via Carbon `RegisterEventHotKey`
-/// to toggle Daozai from any app without requiring Accessibility or Input Monitoring permissions.
+/// Registers a customizable global macOS shortcut (`⌥Space`, `⌃Space`, or `⌘⇧D`) via Carbon
+/// `RegisterEventHotKey` to toggle Daozai from any app without Accessibility permissions.
 @MainActor
 public final class GlobalHotkeyService {
     private var hotKeyRef: EventHotKeyRef?
@@ -18,8 +19,26 @@ public final class GlobalHotkeyService {
         if let eventHandlerRef { RemoveEventHandler(eventHandlerRef) }
     }
 
-    public func registerOptionSpace(handler: @escaping () -> Void) {
+    public func register(_ option: GlobalHotkeyOption, handler: @escaping () -> Void) {
         unregister()
+        guard option != .disabled else { return }
+
+        let keyCode: UInt32
+        let modifiers: UInt32
+        switch option {
+        case .optionSpace:
+            keyCode = UInt32(kVK_Space)
+            modifiers = UInt32(optionKey)
+        case .controlSpace:
+            keyCode = UInt32(kVK_Space)
+            modifiers = UInt32(controlKey)
+        case .commandShiftD:
+            keyCode = UInt32(kVK_ANSI_D)
+            modifiers = UInt32(cmdKey | shiftKey)
+        case .disabled:
+            return
+        }
+
         onTrigger = handler
         Self.activeInstance = self
 
@@ -45,10 +64,9 @@ public final class GlobalHotkeyService {
         )
 
         let hotKeyID = EventHotKeyID(signature: OSType(0x445A_4149), id: 1) // "DZAI"
-        // kVK_Space = 49, optionKey modifier
         RegisterEventHotKey(
-            UInt32(kVK_Space),
-            UInt32(optionKey),
+            keyCode,
+            modifiers,
             hotKeyID,
             GetApplicationEventTarget(),
             0,

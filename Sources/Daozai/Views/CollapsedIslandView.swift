@@ -158,6 +158,16 @@ public struct CollapsedIslandView: View {
                     }
                 }
 
+                if vm.keepAwakeActive {
+                    Button { vm.toggleKeepAwake() } label: {
+                        Image(systemName: "cup.and.saucer.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(DaozaiColors.yellow)
+                    }
+                    .buttonStyle(.plain)
+                    .help("保持亮屏已开启（点击关闭）")
+                }
+
                 if vm.settings.privacyIndicatorsEnabled && (vm.cameraInUse || vm.microphoneInUse) {
                     HStack(spacing: 3) {
                         if vm.cameraInUse {
@@ -264,6 +274,16 @@ public struct CollapsedIslandView: View {
                     }
                     .buttonStyle(.plain)
                 }
+            }
+
+            if vm.keepAwakeActive {
+                Button { vm.toggleKeepAwake() } label: {
+                    Image(systemName: "cup.and.saucer.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(DaozaiColors.yellow)
+                }
+                .buttonStyle(.plain)
+                .help("保持亮屏已开启（点击关闭）")
             }
 
             if vm.settings.privacyIndicatorsEnabled && (vm.cameraInUse || vm.microphoneInUse) {

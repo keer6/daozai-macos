@@ -73,6 +73,10 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         false
     }
 
+    public func applicationWillTerminate(_ notification: Notification) {
+        viewModel?.releaseKeepAwake()
+    }
+
     // MARK: - Menu Bar Icon & Quick Actions
 
     private func setupMenuBarItem() {
@@ -124,6 +128,11 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         fullscreenItem.target = self
         fullscreenItem.state = viewModel.settings.autoHideInFullscreen ? .on : .off
         menu.addItem(fullscreenItem)
+
+        let awakeItem = NSMenuItem(title: "保持亮屏（防休眠）", action: #selector(toggleKeepAwake), keyEquivalent: "")
+        awakeItem.target = self
+        awakeItem.state = viewModel.keepAwakeActive ? .on : .off
+        menu.addItem(awakeItem)
 
         menu.addItem(.separator())
 
@@ -210,6 +219,10 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleFullscreenHide() {
         viewModel.settings.autoHideInFullscreen.toggle()
+    }
+
+    @objc private func toggleKeepAwake() {
+        viewModel.toggleKeepAwake()
     }
 
     @objc private func checkForUpdates() {

@@ -39,18 +39,18 @@ public struct WeatherPageView: View {
         let todayHi = w.daily.first.map { Int(round($0.high)) } ?? Int(round(w.temperature))
         let todayLo = w.daily.first.map { Int(round($0.low)) } ?? Int(round(w.temperature))
 
-        return VStack(spacing: 7) {
+        return VStack(spacing: 5) {
             // Top half: Hero temperature on left + 2x2 metric cards on right (matching Daozai screenshot!)
             HStack(spacing: 10) {
-                HStack(spacing: 10) {
+                HStack(spacing: 9) {
                     Image(systemName: w.conditionKind.sfSymbol)
                         .symbolRenderingMode(.multicolor)
-                        .font(.system(size: 36))
-                        .frame(width: 44)
+                        .font(.system(size: 32))
+                        .frame(width: 40)
 
                     VStack(alignment: .leading, spacing: 1) {
                         Text("\(Int(round(w.temperature)))°")
-                            .font(.system(size: 32, weight: .bold, design: .rounded).monospacedDigit())
+                            .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(palette.primaryText)
                         HStack(spacing: 5) {
                             Text(w.conditionText)
@@ -99,27 +99,27 @@ public struct WeatherPageView: View {
                 ZStack(alignment: .bottom) {
                     HStack(spacing: 2) {
                         ForEach(Array(w.daily.prefix(7).enumerated()), id: \.offset) { idx, day in
-                            VStack(spacing: 2.5) {
+                            VStack(spacing: 2) {
                                 Text(day.label)
-                                    .font(.system(size: 10, weight: idx == 0 ? .bold : .medium))
+                                    .font(.system(size: 9.5, weight: idx == 0 ? .bold : .medium))
                                     .foregroundStyle(idx == 0 ? palette.primaryText : palette.secondaryText)
                                 Text(day.dateText)
-                                    .font(.system(size: 8.5, design: .rounded))
+                                    .font(.system(size: 8, design: .rounded))
                                     .foregroundStyle(palette.dimText)
                                 Image(systemName: WeatherConditionKind.from(wmoCode: day.wmoCode, isDay: true).sfSymbol)
                                     .symbolRenderingMode(.multicolor)
-                                    .font(.system(size: 12))
-                                    .frame(height: 15)
+                                    .font(.system(size: 11.5))
+                                    .frame(height: 14)
                                 Text("\(Int(round(day.high)))°")
-                                    .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                                    .font(.system(size: 10, weight: .semibold, design: .rounded))
                                     .foregroundStyle(palette.primaryText)
-                                Spacer().frame(height: 20) // room for sparkline
+                                Spacer().frame(height: 17) // room for sparkline
                                 Text("\(Int(round(day.low)))°")
-                                    .font(.system(size: 9.5, design: .rounded))
+                                    .font(.system(size: 9, design: .rounded))
                                     .foregroundStyle(palette.secondaryText)
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
+                            .padding(.vertical, 3)
                             .background(
                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                                     .fill(idx == 0 ? palette.cardBackground : Color.clear)
@@ -129,9 +129,9 @@ public struct WeatherPageView: View {
 
                     // Dual high/low sparkline overlay
                     TemperatureSparkline(days: Array(w.daily.prefix(7)))
-                        .frame(height: 20)
+                        .frame(height: 17)
                         .padding(.horizontal, 22)
-                        .padding(.bottom, 16)
+                        .padding(.bottom, 14)
                         .allowsHitTesting(false)
                 }
             }
@@ -156,7 +156,7 @@ public struct WeatherPageView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5.5)
+        .padding(.vertical, 4.5)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(palette.cardBackground))
     }
 
@@ -177,7 +177,7 @@ public struct WeatherPageView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 5.5)
+        .padding(.vertical, 4.5)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
                 .fill(DaozaiColors.yellow.opacity(palette.isLight ? 0.14 : 0.10))

@@ -13,7 +13,7 @@ public enum PreviewRenderer {
         savePNG(skinsView, size: CGSize(width: 1120, height: 640), to: outputDir.appendingPathComponent("preview-skins.png"))
 
         let pagesView = PagesShowcaseBoard()
-        savePNG(pagesView, size: CGSize(width: 1120, height: 740), to: outputDir.appendingPathComponent("preview-pages.png"))
+        savePNG(pagesView, size: CGSize(width: 1120, height: 676), to: outputDir.appendingPathComponent("preview-pages.png"))
     }
 
     private static func savePNG<V: View>(_ view: V, size: CGSize, to url: URL) {
@@ -44,6 +44,11 @@ public enum PreviewRenderer {
         vm.cloudTint = Color(red: 130/255, green: 112/255, blue: 248/255)
         vm.unreadBadges = [MessengerUnreadBadge(kind: .wechat, label: "3")]
 
+        vm.audioOutputDevices = [
+            AudioOutputDevice(id: 1, name: "AirPods Pro", isDefault: true, transportKind: .bluetooth),
+            AudioOutputDevice(id: 2, name: "MacBook Pro 扬声器", isDefault: false, transportKind: .builtIn)
+        ]
+
         // Music + synced lyrics
         vm.nowPlaying = NowPlayingTrack(
             title: "借来的体温",
@@ -56,10 +61,12 @@ public enum PreviewRenderer {
             sampledAt: Date()
         )
         vm.lyrics = ParsedLyrics(lines: [
+            LyricLine(time: 10.5, text: "夜风吹过窗台把心跳放轻"),
             LyricLine(time: 14.6, text: "计算好的对白排得太整齐"),
             LyricLine(time: 18.0, text: "雨滴打不湿那悬空的静谧"),
             LyricLine(time: 21.5, text: "掌心贴着一阵失真的凉意"),
-            LyricLine(time: 24.8, text: "完美安慰不过是逢场作戏")
+            LyricLine(time: 24.8, text: "完美安慰不过是逢场作戏"),
+            LyricLine(time: 29.0, text: "不如就此转身留一点余地")
         ], isSynced: true)
 
         vm.weatherLoading = false
@@ -300,11 +307,11 @@ private struct PagesShowcaseBoard: View {
 
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .lastTextBaseline) {
-                    Text("九大原生效率模块 · Apple Silicon 深度适配")
-                        .font(.system(size: 22, weight: .bold))
+                    Text("九大原生效率模块 · 统一等高卡片 × Apple Silicon 深度适配")
+                        .font(.system(size: 21, weight: .bold))
                         .foregroundStyle(.white)
                     Spacer()
-                    Text("v0.3.0")
+                    Text("v0.4.0")
                         .font(.system(size: 13, weight: .bold, design: .rounded))
                         .foregroundStyle(DaozaiColors.cyan)
                         .padding(.horizontal, 10)
@@ -312,16 +319,15 @@ private struct PagesShowcaseBoard: View {
                         .background(Capsule().fill(DaozaiColors.cyan.opacity(0.16)))
                 }
 
-                // Row 1: Music + Performance (Apple Silicon CPU/GPU/Temp/Power)
+                // Row 1 & Row 2: All 4 cards rendered at the exact same unified height (240pt)
                 HStack(alignment: .top, spacing: 20) {
-                    pageTile(title: "音乐控制 & 同步歌词", page: .music, height: 224)
-                    pageTile(title: "Apple Silicon 系统性能（CPU / GPU / 温度 / 功耗）", page: .performance, height: 286)
+                    pageTile(title: "音乐控制 · 歌词偏移 · 音频输出切换", page: .music, height: 240)
+                    pageTile(title: "Apple Silicon 性能（点击 CPU / 内存看 Top 5 进程）", page: .performance, height: 240)
                 }
 
-                // Row 2: Weather 7-day curve + Calendar & Lunar
                 HStack(alignment: .top, spacing: 20) {
-                    pageTile(title: "当地天气 & 7 日温度曲线（Open-Meteo）", page: .weather, height: 268)
-                    calendarPreviewTile(height: 268)
+                    pageTile(title: "当地天气 & 7 日温度曲线（Open-Meteo）", page: .weather, height: 240)
+                    calendarPreviewTile(height: 240)
                 }
             }
             .padding(28)

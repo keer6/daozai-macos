@@ -124,23 +124,44 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Expanded content dimensions (logical points) closely matching Daozai's signature proportions.
+    /// Uniform fixed expanded dimensions (logical points) so flipping between all 9 pages has zero width/height jump.
+    public static let unifiedExpandedSize = CGSize(width: 464, height: 232)
+
+    /// Per-page adaptive expanded dimensions (used when the user opts out of uniform fixed sizing).
     public var expandedSize: CGSize {
         switch self {
         case .weather:
-            return CGSize(width: 456, height: 248)
+            return CGSize(width: 464, height: 232)
         case .calendar:
-            return CGSize(width: 464, height: 236)
+            return CGSize(width: 464, height: 232)
         case .performance:
-            return CGSize(width: 492, height: 274)
+            return CGSize(width: 464, height: 224)
         case .music:
-            return CGSize(width: 452, height: 176)
+            return CGSize(width: 452, height: 184)
         case .shelf:
-            return CGSize(width: 448, height: 176)
+            return CGSize(width: 452, height: 184)
         case .todo:
-            return CGSize(width: 448, height: 176)
+            return CGSize(width: 452, height: 184)
         case .focus, .health, .wireless:
-            return CGSize(width: 442, height: 168)
+            return CGSize(width: 446, height: 172)
+        }
+    }
+}
+
+public enum GlobalHotkeyOption: String, Codable, CaseIterable, Identifiable, Sendable {
+    case optionSpace
+    case controlSpace
+    case commandShiftD
+    case disabled
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .optionSpace: return "⌥ Space"
+        case .controlSpace: return "⌃ Space"
+        case .commandShiftD: return "⌘⇧ D"
+        case .disabled: return "关闭"
         }
     }
 }
@@ -155,6 +176,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var scale: Double = 1.0
     public var horizontalOffset: Double = 0.0
     public var minimalMode: Bool = false
+    public var uniformExpandedSize: Bool = true
     public var use24HourClock: Bool = true
     public var showPet: Bool = true
     public var showIslandLyrics: Bool = true
@@ -167,9 +189,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var dockUnreadEnabled: Bool = true
     public var privacyIndicatorsEnabled: Bool = true
     public var globalHotkeyEnabled: Bool = true
+    public var globalHotkey: GlobalHotkeyOption = .optionSpace
     public var notchPureBlackWhenCollapsed: Bool = true
     public var autoHideInFullscreen: Bool = true
     public var autoCheckUpdates: Bool = true
+    public var brightnessHUDEnabled: Bool = true
+    public var bluetoothConnectToast: Bool = true
+    public var upcomingEventAlertMinutes: Int = 5
 
     public var enabledPages: [IslandPage] = IslandPage.allCases
 
@@ -192,6 +218,53 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var lyricsOffsetSeconds: Double = 0.0
 
     public init() {}
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = AppSettings()
+        skin = (try? c.decodeIfPresent(IslandSkin.self, forKey: .skin)) ?? d.skin
+        form = (try? c.decodeIfPresent(IslandForm.self, forKey: .form)) ?? d.form
+        displayName = (try? c.decodeIfPresent(String.self, forKey: .displayName)) ?? d.displayName
+        scale = (try? c.decodeIfPresent(Double.self, forKey: .scale)) ?? d.scale
+        horizontalOffset = (try? c.decodeIfPresent(Double.self, forKey: .horizontalOffset)) ?? d.horizontalOffset
+        minimalMode = (try? c.decodeIfPresent(Bool.self, forKey: .minimalMode)) ?? d.minimalMode
+        uniformExpandedSize = (try? c.decodeIfPresent(Bool.self, forKey: .uniformExpandedSize)) ?? d.uniformExpandedSize
+        use24HourClock = (try? c.decodeIfPresent(Bool.self, forKey: .use24HourClock)) ?? d.use24HourClock
+        showPet = (try? c.decodeIfPresent(Bool.self, forKey: .showPet)) ?? d.showPet
+        showIslandLyrics = (try? c.decodeIfPresent(Bool.self, forKey: .showIslandLyrics)) ?? d.showIslandLyrics
+        showResidentWeather = (try? c.decodeIfPresent(Bool.self, forKey: .showResidentWeather)) ?? d.showResidentWeather
+        showResidentPerformance = (try? c.decodeIfPresent(Bool.self, forKey: .showResidentPerformance)) ?? d.showResidentPerformance
+        showResidentLunar = (try? c.decodeIfPresent(Bool.self, forKey: .showResidentLunar)) ?? d.showResidentLunar
+        excludeFromCapture = (try? c.decodeIfPresent(Bool.self, forKey: .excludeFromCapture)) ?? d.excludeFromCapture
+        clipboardEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .clipboardEnabled)) ?? d.clipboardEnabled
+        hoverToExpand = (try? c.decodeIfPresent(Bool.self, forKey: .hoverToExpand)) ?? d.hoverToExpand
+        dockUnreadEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .dockUnreadEnabled)) ?? d.dockUnreadEnabled
+        privacyIndicatorsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .privacyIndicatorsEnabled)) ?? d.privacyIndicatorsEnabled
+        let legacyHotkeyEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .globalHotkeyEnabled)) ?? d.globalHotkeyEnabled
+        globalHotkeyEnabled = legacyHotkeyEnabled
+        if let explicitHotkey = try? c.decodeIfPresent(GlobalHotkeyOption.self, forKey: .globalHotkey) {
+            globalHotkey = explicitHotkey
+        } else {
+            globalHotkey = legacyHotkeyEnabled ? .optionSpace : .disabled
+        }
+        notchPureBlackWhenCollapsed = (try? c.decodeIfPresent(Bool.self, forKey: .notchPureBlackWhenCollapsed)) ?? d.notchPureBlackWhenCollapsed
+        autoHideInFullscreen = (try? c.decodeIfPresent(Bool.self, forKey: .autoHideInFullscreen)) ?? d.autoHideInFullscreen
+        autoCheckUpdates = (try? c.decodeIfPresent(Bool.self, forKey: .autoCheckUpdates)) ?? d.autoCheckUpdates
+        brightnessHUDEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .brightnessHUDEnabled)) ?? d.brightnessHUDEnabled
+        bluetoothConnectToast = (try? c.decodeIfPresent(Bool.self, forKey: .bluetoothConnectToast)) ?? d.bluetoothConnectToast
+        upcomingEventAlertMinutes = (try? c.decodeIfPresent(Int.self, forKey: .upcomingEventAlertMinutes)) ?? d.upcomingEventAlertMinutes
+        enabledPages = (try? c.decodeIfPresent([IslandPage].self, forKey: .enabledPages)) ?? d.enabledPages
+        focusMinutes = (try? c.decodeIfPresent(Int.self, forKey: .focusMinutes)) ?? d.focusMinutes
+        breakMinutes = (try? c.decodeIfPresent(Int.self, forKey: .breakMinutes)) ?? d.breakMinutes
+        waterGoalML = (try? c.decodeIfPresent(Int.self, forKey: .waterGoalML)) ?? d.waterGoalML
+        waterCupML = (try? c.decodeIfPresent(Int.self, forKey: .waterCupML)) ?? d.waterCupML
+        waterReminderMinutes = (try? c.decodeIfPresent(Int.self, forKey: .waterReminderMinutes)) ?? d.waterReminderMinutes
+        waterReminderEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .waterReminderEnabled)) ?? d.waterReminderEnabled
+        standReminderMinutes = (try? c.decodeIfPresent(Int.self, forKey: .standReminderMinutes)) ?? d.standReminderMinutes
+        standReminderEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .standReminderEnabled)) ?? d.standReminderEnabled
+        weatherCity = (try? c.decodeIfPresent(String.self, forKey: .weatherCity)) ?? d.weatherCity
+        lyricsOffsetSeconds = (try? c.decodeIfPresent(Double.self, forKey: .lyricsOffsetSeconds)) ?? d.lyricsOffsetSeconds
+    }
 }
 
 // MARK: - Todo
@@ -307,19 +380,30 @@ public struct ClipboardEntry: Codable, Identifiable, Equatable, Sendable {
     public var copiedAt: Date
     public var pinned: Bool
     public var detectedCode: String?
+    public var imageFileName: String?
+    public var imageWidth: Int?
+    public var imageHeight: Int?
+
+    public var isImage: Bool { imageFileName != nil }
 
     public init(
         id: UUID = UUID(),
         text: String,
         copiedAt: Date = Date(),
         pinned: Bool = false,
-        detectedCode: String? = nil
+        detectedCode: String? = nil,
+        imageFileName: String? = nil,
+        imageWidth: Int? = nil,
+        imageHeight: Int? = nil
     ) {
         self.id = id
         self.text = text
         self.copiedAt = copiedAt
         self.pinned = pinned
-        self.detectedCode = detectedCode ?? OTPDetector.extractCode(from: text)
+        self.imageFileName = imageFileName
+        self.imageWidth = imageWidth
+        self.imageHeight = imageHeight
+        self.detectedCode = imageFileName == nil ? (detectedCode ?? OTPDetector.extractCode(from: text)) : nil
     }
 }
 
@@ -915,5 +999,99 @@ public struct IslandToast: Identifiable, Equatable, Sendable {
         self.progress = progress
         self.accentHex = accentHex
         self.duration = duration
+    }
+}
+
+// MARK: - Top Processes & Audio Output Devices
+
+public struct TopProcessItem: Identifiable, Equatable, Sendable {
+    public var id: Int32 { pid }
+    public var pid: Int32
+    public var name: String
+    public var cpuPercent: Double
+    public var memoryMB: Double
+
+    public init(pid: Int32, name: String, cpuPercent: Double, memoryMB: Double) {
+        self.pid = pid
+        self.name = name
+        self.cpuPercent = cpuPercent
+        self.memoryMB = memoryMB
+    }
+}
+
+public enum ProcessOutputParser {
+    /// Parses `ps -axo pid=,pcpu=,rss=,comm=` output, merging helper names cleanly and returning top N processes.
+    public static func parsePSOutput(_ output: String, sortByCPU: Bool, limit: Int = 5) -> [TopProcessItem] {
+        var items: [TopProcessItem] = []
+        for rawLine in output.split(whereSeparator: \.isNewline) {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+            guard !trimmed.isEmpty else { continue }
+            let parts = trimmed.split(maxSplits: 3, omittingEmptySubsequences: true, whereSeparator: \.isWhitespace)
+            guard parts.count >= 4,
+                  let pid = Int32(parts[0]),
+                  let cpu = Double(parts[1]),
+                  let rssKB = Double(parts[2])
+            else { continue }
+            let rawComm = String(parts[3]).trimmingCharacters(in: .whitespaces)
+            let name = friendlyProcessName(from: rawComm)
+            guard !name.isEmpty, name != "ps", name != "kernel_task" || !sortByCPU || cpu > 1 else { continue }
+            items.append(TopProcessItem(pid: pid, name: name, cpuPercent: cpu, memoryMB: rssKB / 1024.0))
+        }
+        items.sort { lhs, rhs in
+            if sortByCPU {
+                if lhs.cpuPercent != rhs.cpuPercent { return lhs.cpuPercent > rhs.cpuPercent }
+                return lhs.memoryMB > rhs.memoryMB
+            } else {
+                if lhs.memoryMB != rhs.memoryMB { return lhs.memoryMB > rhs.memoryMB }
+                return lhs.cpuPercent > rhs.cpuPercent
+            }
+        }
+        return Array(items.prefix(max(1, limit)))
+    }
+
+    public static func friendlyProcessName(from commandPath: String) -> String {
+        // Extract .app bundle display name if inside Contents/MacOS/
+        if let appRange = commandPath.range(of: ".app/") {
+            let prefix = commandPath[..<appRange.lowerBound]
+            if let slash = prefix.lastIndex(of: "/") {
+                let appName = String(prefix[prefix.index(after: slash)...])
+                if !appName.isEmpty { return appName }
+            }
+        }
+        return URL(fileURLWithPath: commandPath).lastPathComponent
+    }
+}
+
+public enum AudioTransportKind: String, Equatable, Sendable {
+    case builtIn
+    case bluetooth
+    case usb
+    case hdmi
+    case airPlay
+    case other
+
+    public var symbolName: String {
+        switch self {
+        case .builtIn: return "macbook.and.iphone"
+        case .bluetooth: return "airpodspro"
+        case .usb: return "headphones"
+        case .hdmi: return "display"
+        case .airPlay: return "airplayaudio"
+        case .other: return "hifispeaker.fill"
+        }
+    }
+}
+
+public struct AudioOutputDevice: Identifiable, Equatable, Sendable {
+    public var id: UInt32
+    public var name: String
+    public var isDefault: Bool
+    public var transportKind: AudioTransportKind
+
+    public init(id: UInt32, name: String, isDefault: Bool, transportKind: AudioTransportKind = .other) {
+        self.id = id
+        self.name = name
+        self.isDefault = isDefault
+        self.transportKind = transportKind
     }
 }

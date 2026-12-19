@@ -18,6 +18,19 @@ public struct ShelfPageView: View {
                 }
                 Spacer()
                 if vm.shelfSubTab == 0 {
+                    if !vm.shelfItems.isEmpty {
+                        Button { vm.airdropShelfItems(vm.shelfItems) } label: {
+                            Label("隔空投送", systemImage: "paperplane.fill")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Capsule().fill(DaozaiColors.blue.opacity(0.9)))
+                        }
+                        .buttonStyle(.plain)
+                        .help("通过 AirDrop 发送全部文件")
+                    }
+
                     Button { vm.pickShelfFiles() } label: {
                         Label("添加", systemImage: "plus")
                             .font(.system(size: 10.5, weight: .medium))
@@ -95,7 +108,7 @@ public struct ShelfPageView: View {
                     .foregroundStyle(palette.secondaryText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if vm.clipboardEntries.isEmpty {
-                Text("复制文字后会自动记录在这里（密码管理器的敏感项自动跳过）")
+                Text("复制文字或截图后会自动记录在这里（密码管理器敏感项自动跳过）")
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondaryText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -104,7 +117,18 @@ public struct ShelfPageView: View {
                     VStack(spacing: 4) {
                         ForEach(vm.clipboardEntries) { entry in
                             HStack(spacing: 6) {
-                                if let code = entry.detectedCode {
+                                if let imgFile = entry.imageFileName,
+                                   let nsImg = NSImage(contentsOf: ClipboardService.imageURL(for: imgFile)) {
+                                    Image(nsImage: nsImg)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 34, height: 22)
+                                        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                                .stroke(palette.strokeBorder, lineWidth: 0.6)
+                                        )
+                                } else if let code = entry.detectedCode {
                                     Text(code)
                                         .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                                         .foregroundStyle(.white)
@@ -205,11 +229,24 @@ private struct ShelfItemCard: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
 
-                Text(item.exists ? "可拖出" : "已移动")
-                    .font(.system(size: 8.5))
-                    .foregroundStyle(item.exists ? palette.dimText : DaozaiColors.orange)
+                HStack(spacing: 5) {
+                    Text(item.exists ? "可拖出" : "已移动")
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(item.exists ? palette.dimText : DaozaiColors.orange)
+                    if item.exists {
+                        Button {
+                            vm.airdropShelfItems([item])
+                        } label: {
+                            Image(systemName: "paperplane.fill")
+                                .font(.system(size: 8.5))
+                                .foregroundStyle(DaozaiColors.blue)
+                        }
+                        .buttonStyle(.plain)
+                        .help("隔空投送此文件")
+                    }
+                }
             }
-            .frame(width: 68, height: 76)
+            .frame(width: 74, height: 84)
             .padding(.horizontal, 4)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.cardBackground))
             .contentShape(Rectangle())
@@ -221,6 +258,7 @@ private struct ShelfItemCard: View {
             }
             .contextMenu {
                 Button("打开") { vm.openShelfItem(item) }
+                Button("通过隔空投送分享…") { vm.airdropShelfItems([item]) }
                 Button("在访达中显示") { vm.revealShelfItem(item) }
                 Divider()
                 Button("从置物架移除", role: .destructive) { vm.removeShelfItem(item) }

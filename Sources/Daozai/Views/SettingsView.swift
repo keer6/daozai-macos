@@ -205,11 +205,31 @@ public struct SettingsView: View {
                 Slider(value: $vm.settings.horizontalOffset, in: -400...400, step: 10)
             }
 
+            Toggle("展开卡片固定统一尺寸（464 × 232，切页零跳动）", isOn: $vm.settings.uniformExpandedSize)
             Toggle("极简收起模式（仅显示细小药丸条）", isOn: $vm.settings.minimalMode)
             Toggle("MacBook 刘海收起时保持纯黑融合", isOn: $vm.settings.notchPureBlackWhenCollapsed)
             Toggle("全屏视频 / 游戏时自动隐藏小岛（顶边轻触仍可呼出）", isOn: $vm.settings.autoHideInFullscreen)
             Toggle("鼠标靠近时自动展开", isOn: $vm.settings.hoverToExpand)
-            Toggle("全局快捷键 ⌥Space 展开 / 收起（展开后支持 ←/→ 切页、Esc 收起）", isOn: $vm.settings.globalHotkeyEnabled)
+            HStack {
+                Text("全局呼出快捷键")
+                Spacer()
+                Picker("", selection: Binding(
+                    get: { vm.settings.globalHotkeyEnabled ? vm.settings.globalHotkey : .disabled },
+                    set: { opt in
+                        vm.settings.globalHotkey = opt
+                        vm.settings.globalHotkeyEnabled = (opt != .disabled)
+                    }
+                )) {
+                    ForEach(GlobalHotkeyOption.allCases) { opt in
+                        Text(opt.displayName).tag(opt)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 260)
+            }
+            Text("展开后支持键盘 ← / → 翻页、Esc 收起。")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             Toggle("在截图和录屏中隐藏岛仔", isOn: $vm.settings.excludeFromCapture)
             Toggle("开机自动启动（SMAppService）", isOn: Binding(
                 get: { loginItemEnabled },
@@ -259,6 +279,8 @@ public struct SettingsView: View {
                     Toggle("常驻显示 CPU 占用", isOn: $vm.settings.showResidentPerformance)
                     Toggle("播放音乐时显示岛上单行歌词", isOn: $vm.settings.showIslandLyrics)
                     Toggle("摄像头 / 麦克风占用指示灯", isOn: $vm.settings.privacyIndicatorsEnabled)
+                    Toggle("调节屏幕亮度时显示岛上 HUD 进度条", isOn: $vm.settings.brightnessHUDEnabled)
+                    Toggle("蓝牙外设 / 耳机连接时弹出灵动提示", isOn: $vm.settings.bluetoothConnectToast)
                 }
                 .padding(6)
             }
@@ -349,10 +371,22 @@ public struct SettingsView: View {
                 .padding(6)
             }
 
-            GroupBox("剪贴板历史") {
-                VStack(alignment: .leading, spacing: 6) {
-                    Toggle("记录最近 30 条文字剪贴板（自动跳过密码管理器）", isOn: $vm.settings.clipboardEnabled)
-                    Text("检测到 4–8 位验证码时会在小岛顶部弹窗提示，点击即可复制。")
+            GroupBox("日程提醒与剪贴板历史") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("日程临近提前提醒")
+                        Spacer()
+                        Picker("", selection: $vm.settings.upcomingEventAlertMinutes) {
+                            Text("关闭").tag(0)
+                            Text("提前 5 分钟").tag(5)
+                            Text("提前 10 分钟").tag(10)
+                            Text("提前 15 分钟").tag(15)
+                        }
+                        .frame(width: 150)
+                    }
+                    Divider()
+                    Toggle("记录最近 30 条文字与图片剪贴板（自动跳过密码管理器）", isOn: $vm.settings.clipboardEnabled)
+                    Text("支持截图缩略图预览与一键复贴；检测到 4–8 位验证码时在小岛顶部弹窗提示。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

@@ -66,6 +66,27 @@ public final class PerformanceService: @unchecked Sendable {
         return snap
     }
 
+    /// On-demand Top N process sampler (`ps -axo pid=,pcpu=,rss=,comm=`); called only when drill-down is visible.
+    public static func sampleTopProcesses(sortByCPU: Bool, limit: Int = 5) -> [TopProcessItem] {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/ps")
+        proc.arguments = ["-axo", "pid=,pcpu=,rss=,comm="]
+        let pipe = Pipe()
+        proc.standardOutput = pipe
+        proc.standardError = FileHandle.nullDevice
+
+        do {
+            try proc.run()
+        } catch {
+            return []
+        }
+
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        proc.waitUntilExit()
+        guard let output = String(data: data, encoding: .utf8) else { return [] }
+        return ProcessOutputParser.parsePSOutput(output, sortByCPU: sortByCPU, limit: limit)
+    }
+
     // MARK: - GPU via IOKit IOAccelerator
 
     private func sampleGPU() -> (name: String?, usage: Double?, memGB: Double?) {

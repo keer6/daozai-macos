@@ -170,4 +170,43 @@ struct DaozaiCoreTests {
         #expect(!VersionComparator.isNewer("v0.3.0", than: "0.3.0"))
         #expect(!VersionComparator.isNewer("v0.2.1", than: "0.3.0"))
     }
+
+    @Test("AppSettings backward-compatible decoding preserves legacy values and populates v0.4 defaults")
+    func appSettingsBackwardCompatibleDecoding() throws {
+        let legacyJSON = #"{"skin":"cream","weatherCity":"上海","globalHotkeyEnabled":false}"#
+        let data = try #require(legacyJSON.data(using: .utf8))
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: data)
+        #expect(decoded.skin == .cream)
+        #expect(decoded.weatherCity == "上海")
+        #expect(decoded.globalHotkey == .disabled)
+        #expect(decoded.uniformExpandedSize == true)
+        #expect(decoded.brightnessHUDEnabled == true)
+        #expect(decoded.bluetoothConnectToast == true)
+        #expect(decoded.upcomingEventAlertMinutes == 5)
+    }
+
+    @Test("Process output parser extracts friendly app names and sorts by CPU or memory")
+    func processOutputParser() {
+        let sample = """
+          101  42.5  512000 /Applications/Xcode.app/Contents/MacOS/Xcode
+          202   4.0 2097152 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+          303  12.0  102400 /usr/libexec/logd
+        """
+        let byCPU = ProcessOutputParser.parsePSOutput(sample, sortByCPU: true, limit: 2)
+        #expect(byCPU.count == 2)
+        #expect(byCPU[0].name == "Xcode")
+        #expect(byCPU[1].name == "logd")
+
+        let byMem = ProcessOutputParser.parsePSOutput(sample, sortByCPU: false, limit: 2)
+        #expect(byMem.count == 2)
+        #expect(byMem[0].name == "Google Chrome")
+        #expect(abs(byMem[0].memoryMB - 2048.0) < 0.1)
+    }
+
+    @Test("Image clipboard entry reports isImage and skips OTP extraction")
+    func imageClipboardEntry() {
+        let img = ClipboardEntry(text: "图片 1920×1080", imageFileName: "test.png", imageWidth: 1920, imageHeight: 1080)
+        #expect(img.isImage)
+        #expect(img.detectedCode == nil)
+    }
 }

@@ -141,6 +141,18 @@ public struct IslandRootView: View {
                     }
 
                     Button {
+                        viewModel.toggleKeepAwake()
+                    } label: {
+                        Image(systemName: viewModel.keepAwakeActive ? "cup.and.saucer.fill" : "cup.and.saucer")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(viewModel.keepAwakeActive ? DaozaiColors.yellow : palette.secondaryText)
+                            .frame(width: 20, height: 20)
+                            .background(Circle().fill(viewModel.keepAwakeActive ? DaozaiColors.yellow.opacity(0.20) : palette.buttonBackground.opacity(0.6)))
+                    }
+                    .buttonStyle(.plain)
+                    .help(viewModel.keepAwakeActive ? "关闭保持亮屏（防休眠）" : "开启保持亮屏（防休眠）")
+
+                    Button {
                         viewModel.isPinnedOpen.toggle()
                     } label: {
                         Image(systemName: viewModel.isPinnedOpen ? "pin.fill" : "pin")
