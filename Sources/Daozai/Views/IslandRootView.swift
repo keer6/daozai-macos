@@ -76,10 +76,15 @@ public struct IslandRootView: View {
             height: IslandWindowController.canvasHeight,
             alignment: .top
         )
-        .scaleEffect(CGFloat(viewModel.settings.scale), anchor: .top)
-        .animation(.spring(response: 0.34, dampingFraction: 0.76), value: viewModel.isExpanded)
-        .animation(.spring(response: 0.30, dampingFraction: 0.80), value: viewModel.currentPage)
-        .animation(.spring(response: 0.28, dampingFraction: 0.82), value: viewModel.activeToast?.id)
+        .scaleEffect(CGFloat(max(0.8, min(1.4, viewModel.settings.scale))), anchor: .top)
+        .frame(
+            width: IslandWindowController.canvasWidth * CGFloat(max(0.8, min(1.4, viewModel.settings.scale))),
+            height: IslandWindowController.canvasHeight * CGFloat(max(0.8, min(1.4, viewModel.settings.scale))),
+            alignment: .top
+        )
+        .animation(.spring(response: 0.22, dampingFraction: 0.80), value: viewModel.isExpanded)
+        .animation(.spring(response: 0.24, dampingFraction: 0.82), value: viewModel.currentPage)
+        .animation(.spring(response: 0.22, dampingFraction: 0.85), value: viewModel.activeToast?.id)
     }
 
     private func expandedShell(palette: SkinPalette) -> some View {

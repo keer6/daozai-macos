@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import Testing
 @testable import DaozaiCore
 
@@ -250,5 +251,46 @@ struct DaozaiCoreTests {
         #expect(decoded.enabledPages.contains(.timeIsland))
         #expect(decoded.inputSourceHUDEnabled == true)
         #expect(decoded.bluetoothLowBatteryAlert == true)
+    }
+
+    @Test("Collapsed island hover zone has zero bottom overhang and protects notched lyrics/toasts")
+    func islandHitGeometryAntiMisTrigger() {
+        // Notched display with lyrics bar hanging below (height 68pt, hardware notch 38pt)
+        let hoverRect = IslandHitGeometry.collapsedHoverExpandRect(
+            canvasWidth: 620,
+            activeSize: CGSize(width: 404, height: 68),
+            topOffset: 0,
+            hasHardwareNotch: true,
+            hardwareNotchHeight: 38,
+            isNotchForm: true,
+            hasActiveToast: false
+        )
+        // Must NOT trigger below the 38pt notch/menu bar (where browser tabs live)
+        #expect(!hoverRect.contains(CGPoint(x: 310, y: 42)))
+        #expect(!hoverRect.contains(CGPoint(x: 310, y: 60)))
+        // Must trigger cleanly inside the visible top island bar
+        #expect(hoverRect.contains(CGPoint(x: 310, y: 20)))
+
+        // Transient HUD toast must never trigger hover-expand
+        let toastRect = IslandHitGeometry.collapsedHoverExpandRect(
+            canvasWidth: 620,
+            activeSize: CGSize(width: 310, height: 68),
+            topOffset: 0,
+            hasHardwareNotch: true,
+            hardwareNotchHeight: 38,
+            isNotchForm: true,
+            hasActiveToast: true
+        )
+        #expect(toastRect.isNull)
+
+        // Interactive click rect while collapsed has zero overhang below activeSize.height
+        let clickRect = IslandHitGeometry.interactiveRect(
+            canvasWidth: 620,
+            activeSize: CGSize(width: 340, height: 38),
+            topOffset: 0,
+            isExpanded: false
+        )
+        #expect(!clickRect.contains(CGPoint(x: 310, y: 40)))
+        #expect(clickRect.contains(CGPoint(x: 310, y: 20)))
     }
 }

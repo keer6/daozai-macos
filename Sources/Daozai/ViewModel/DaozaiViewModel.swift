@@ -365,7 +365,7 @@ public final class DaozaiViewModel: ObservableObject {
 
     public func expand() {
         guard !isExpanded else { return }
-        withAnimation(.spring(response: 0.35, dampingFraction: 0.74)) {
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.80)) {
             isExpanded = true
         }
     }
@@ -373,7 +373,7 @@ public final class DaozaiViewModel: ObservableObject {
     public func collapse() {
         guard isExpanded else { return }
         isEditingInput = false
-        withAnimation(.spring(response: 0.24, dampingFraction: 0.94)) {
+        withAnimation(.spring(response: 0.18, dampingFraction: 0.92)) {
             isExpanded = false
         }
     }

@@ -18,11 +18,13 @@ public final class IslandWindowController: NSObject {
     private var localMouseMonitor: Any?
     private var scrollMonitor: Any?
     private var keyMonitor: Any?
+    private var hoverEnterTimer: Timer?
     private var hoverLeaveTimer: Timer?
     private var pointerTimer: Timer?
     private var lastScrollFlipAt: Date = .distantPast
     private var lastFullscreenCheckAt: Date = .distantPast
     private var lastHitState: Bool = false
+    private var lastInsideHoverZone: Bool = false
     private var activeScreenName: String = ""
     private var isFadedForFullscreen: Bool = false
 
@@ -82,6 +84,7 @@ public final class IslandWindowController: NSObject {
         if let localMouseMonitor { NSEvent.removeMonitor(localMouseMonitor) }
         if let scrollMonitor { NSEvent.removeMonitor(scrollMonitor) }
         if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        hoverEnterTimer?.invalidate()
         hoverLeaveTimer?.invalidate()
         pointerTimer?.invalidate()
     }
@@ -220,32 +223,42 @@ public final class IslandWindowController: NSObject {
             repositionOnScreen()
         }
         let frame = panel.frame
-        let scale = CGFloat(viewModel.settings.scale)
+        let scale = CGFloat(max(0.8, min(1.4, viewModel.settings.scale)))
 
-        // Convert AppKit global point (bottom-left origin) into top-left local points of canvas
-        let localX = (mouse.x - frame.minX) / scale
+        // Convert AppKit global point (bottom-left origin) into unscaled top-left canvas coordinates
+        let canvasCenterX = Self.canvasWidth / 2.0
+        let localX = canvasCenterX + (mouse.x - frame.midX) / scale
         let localY = (frame.maxY - mouse.y) / scale
 
-        let canvasCenterX = Self.canvasWidth / 2.0
         viewModel.updatePointer(localPoint: CGPoint(x: localX, y: localY), canvasWidth: Self.canvasWidth)
 
         let activeSize = viewModel.currentVisualSize
         let topOffset: CGFloat = viewModel.settings.form == .capsule
             ? (viewModel.hasHardwareNotch ? viewModel.hardwareNotchHeight + 6 : 6)
             : 0
-        let padX: CGFloat = viewModel.isExpanded ? 14 : 18
-        let padBottom: CGFloat = viewModel.isExpanded ? 14 : 10
 
-        let hitRect = CGRect(
-            x: canvasCenterX - activeSize.width / 2 - padX,
-            y: max(0, topOffset - 4),
-            width: activeSize.width + padX * 2,
-            height: activeSize.height + padBottom + 6
+        let interactiveRect = IslandHitGeometry.interactiveRect(
+            canvasWidth: Self.canvasWidth,
+            activeSize: activeSize,
+            topOffset: topOffset,
+            isExpanded: viewModel.isExpanded
+        )
+        let hoverExpandRect = IslandHitGeometry.collapsedHoverExpandRect(
+            canvasWidth: Self.canvasWidth,
+            activeSize: activeSize,
+            topOffset: topOffset,
+            hasHardwareNotch: viewModel.hasHardwareNotch,
+            hardwareNotchHeight: viewModel.hardwareNotchHeight,
+            isNotchForm: viewModel.settings.form == .notch,
+            hasActiveToast: viewModel.activeToast != nil
         )
 
-        let isInside = hitRect.contains(CGPoint(x: localX, y: localY))
-        let isPeekingTopEdge = localY >= 0 && localY <= 6 && abs(localX - canvasCenterX) <= 130
-        let isDragging = NSEvent.pressedMouseButtons != 0
+        let localPt = CGPoint(x: localX, y: localY)
+        let isInsideInteractive = interactiveRect.contains(localPt)
+        let isInsideHoverExpand = !hoverExpandRect.isNull && hoverExpandRect.contains(localPt)
+        let isPeekingTopEdge = localY >= 0 && localY <= 4 && abs(localX - canvasCenterX) <= 110
+        let isMouseDown = NSEvent.pressedMouseButtons != 0
+        let isFileDrag = isMouseDown && NSPasteboard(name: .drag).canReadObject(forClasses: [NSURL.self], options: nil)
 
         // Throttled fullscreen auto-avoidance check (every 0.75s)
         let now = Date()
@@ -273,6 +286,7 @@ public final class IslandWindowController: NSObject {
         }
 
         if shouldHide {
+            cancelHoverEnter()
             if lastHitState {
                 lastHitState = false
                 panel.ignoresMouseEvents = true
@@ -281,37 +295,73 @@ public final class IslandWindowController: NSObject {
             return
         }
 
-        if isInside != lastHitState || viewModel.isEditingInput {
-            lastHitState = isInside
-            panel.ignoresMouseEvents = !(isInside || viewModel.isEditingInput)
+        if isInsideInteractive != lastHitState || viewModel.isEditingInput {
+            lastHitState = isInsideInteractive
+            panel.ignoresMouseEvents = !(isInsideInteractive || viewModel.isEditingInput)
         }
 
-        if isInside {
-            hoverLeaveTimer?.invalidate()
-            hoverLeaveTimer = nil
-            viewModel.isHoveringIsland = true
-
-            if viewModel.settings.hoverToExpand && !viewModel.isExpanded {
-                // If user drags a file into the collapsed island, jump straight to Shelf page!
-                if isDragging && NSPasteboard(name: .drag).canReadObject(forClasses: [NSURL.self], options: nil) {
-                    viewModel.selectPage(.shelf)
-                }
-                viewModel.expand()
-            }
-        } else {
-            viewModel.isHoveringIsland = false
-            guard viewModel.isExpanded, !viewModel.isPinnedOpen, !viewModel.isEditingInput else { return }
-            if hoverLeaveTimer == nil {
-                hoverLeaveTimer = Timer.scheduledTimer(withTimeInterval: 0.22, repeats: false) { [weak self] _ in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        self.hoverLeaveTimer = nil
-                        if !self.viewModel.isHoveringIsland && !self.viewModel.isPinnedOpen && !self.viewModel.isEditingInput {
-                            self.viewModel.collapse()
+        if viewModel.isExpanded {
+            cancelHoverEnter()
+            lastInsideHoverZone = isInsideHoverExpand
+            if isInsideInteractive {
+                hoverLeaveTimer?.invalidate()
+                hoverLeaveTimer = nil
+                viewModel.isHoveringIsland = true
+            } else {
+                viewModel.isHoveringIsland = false
+                guard !viewModel.isPinnedOpen, !viewModel.isEditingInput else { return }
+                if hoverLeaveTimer == nil {
+                    hoverLeaveTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: false) { [weak self] _ in
+                        Task { @MainActor in
+                            guard let self else { return }
+                            self.hoverLeaveTimer = nil
+                            if !self.viewModel.isHoveringIsland && !self.viewModel.isPinnedOpen && !self.viewModel.isEditingInput {
+                                self.viewModel.collapse()
+                            }
                         }
                     }
                 }
             }
+        } else {
+            // Collapsed state: strict hover-expand zone + dwell delay + block non-file drags
+            hoverLeaveTimer?.invalidate()
+            hoverLeaveTimer = nil
+            viewModel.isHoveringIsland = isInsideHoverExpand
+
+            let canTriggerHover = viewModel.settings.hoverToExpand
+                && (isInsideHoverExpand || (isFileDrag && isInsideInteractive))
+                && (!isMouseDown || isFileDrag)
+
+            if canTriggerHover {
+                if hoverEnterTimer == nil && !lastInsideHoverZone {
+                    let delay = isFileDrag ? 0.05 : max(0.04, min(0.6, viewModel.settings.hoverExpandDelay))
+                    hoverEnterTimer = Timer.scheduledTimer(withTimeInterval: delay, repeats: false) { [weak self] _ in
+                        Task { @MainActor in
+                            guard let self else { return }
+                            self.hoverEnterTimer = nil
+                            guard !self.viewModel.isExpanded else { return }
+                            let stillMouseDown = NSEvent.pressedMouseButtons != 0
+                            let stillFileDrag = stillMouseDown && NSPasteboard(name: .drag).canReadObject(forClasses: [NSURL.self], options: nil)
+                            if stillMouseDown && !stillFileDrag { return }
+                            if stillFileDrag {
+                                self.viewModel.selectPage(.shelf)
+                                self.viewModel.expand()
+                            } else if self.viewModel.isHoveringIsland && self.viewModel.activeToast == nil {
+                                self.viewModel.expand()
+                            }
+                        }
+                    }
+                }
+                lastInsideHoverZone = true
+            } else {
+                cancelHoverEnter()
+                lastInsideHoverZone = false
+            }
         }
+    }
+
+    private func cancelHoverEnter() {
+        hoverEnterTimer?.invalidate()
+        hoverEnterTimer = nil
     }
 }

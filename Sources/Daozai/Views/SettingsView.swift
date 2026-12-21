@@ -235,7 +235,22 @@ public struct SettingsView: View {
             Toggle("极简收起模式（仅显示细小药丸条）", isOn: $vm.settings.minimalMode)
             Toggle("MacBook 刘海收起时保持纯黑融合", isOn: $vm.settings.notchPureBlackWhenCollapsed)
             Toggle("全屏视频 / 游戏时自动隐藏小岛（顶边轻触仍可呼出）", isOn: $vm.settings.autoHideInFullscreen)
-            Toggle("鼠标靠近时自动展开", isOn: $vm.settings.hoverToExpand)
+            Toggle("鼠标悬停到顶栏小岛时自动展开", isOn: $vm.settings.hoverToExpand)
+            if vm.settings.hoverToExpand {
+                HStack {
+                    Text("悬停防误触延迟")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("", selection: $vm.settings.hoverExpandDelay) {
+                        Text("极速 (0.05s)").tag(0.05)
+                        Text("灵敏 (0.10s)").tag(0.10)
+                        Text("稳重 (0.25s)").tag(0.25)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(width: 260)
+                }
+            }
             HStack {
                 Text("全局呼出快捷键")
                 Spacer()

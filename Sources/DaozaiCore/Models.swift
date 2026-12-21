@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 // MARK: - Appearance & Layout
 
@@ -190,6 +191,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var excludeFromCapture: Bool = false
     public var clipboardEnabled: Bool = true
     public var hoverToExpand: Bool = true
+    public var hoverExpandDelay: Double = 0.10
     public var dockUnreadEnabled: Bool = true
     public var privacyIndicatorsEnabled: Bool = true
     public var globalHotkeyEnabled: Bool = true
@@ -248,6 +250,7 @@ public struct AppSettings: Codable, Equatable, Sendable {
         excludeFromCapture = (try? c.decodeIfPresent(Bool.self, forKey: .excludeFromCapture)) ?? d.excludeFromCapture
         clipboardEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .clipboardEnabled)) ?? d.clipboardEnabled
         hoverToExpand = (try? c.decodeIfPresent(Bool.self, forKey: .hoverToExpand)) ?? d.hoverToExpand
+        hoverExpandDelay = (try? c.decodeIfPresent(Double.self, forKey: .hoverExpandDelay)) ?? d.hoverExpandDelay
         dockUnreadEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .dockUnreadEnabled)) ?? d.dockUnreadEnabled
         privacyIndicatorsEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .privacyIndicatorsEnabled)) ?? d.privacyIndicatorsEnabled
         let legacyHotkeyEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .globalHotkeyEnabled)) ?? d.globalHotkeyEnabled
@@ -1281,5 +1284,70 @@ public enum InputSourceClassifier {
 
         let short = String(localizedName.prefix(3)).isEmpty ? "KB" : String(localizedName.prefix(3))
         return InputSourceInfo(sourceID: sourceID, shortBadge: short, displayName: localizedName.isEmpty ? sourceID : localizedName, accentHex: "#3EACF8")
+    }
+}
+
+// MARK: - Precise Island Hit-Test Geometry
+
+public enum IslandHitGeometry {
+    /// Interactive rect for enabling clicks/scrolls inside the island panel.
+    /// Collapsed state has ZERO bottom/side overhang so clicks on browser tabs below never get swallowed.
+    public static func interactiveRect(
+        canvasWidth: CGFloat,
+        activeSize: CGSize,
+        topOffset: CGFloat,
+        isExpanded: Bool
+    ) -> CGRect {
+        let centerX = canvasWidth / 2.0
+        if isExpanded {
+            let padX: CGFloat = 10
+            let padBottom: CGFloat = 10
+            return CGRect(
+                x: centerX - activeSize.width / 2 - padX,
+                y: max(0, topOffset - 2),
+                width: activeSize.width + padX * 2,
+                height: activeSize.height + padBottom + 2
+            )
+        } else {
+            return CGRect(
+                x: centerX - activeSize.width / 2,
+                y: max(0, topOffset),
+                width: activeSize.width,
+                height: activeSize.height
+            )
+        }
+    }
+
+    /// Strict hover-to-expand zone while collapsed:
+    /// - Zero overhang below the visible top bar (never reaches down into browser tabs/toolbars).
+    /// - Slightly inset horizontally so grazing the outer notch flare shoulders doesn't false-trigger.
+    /// - When a transient toast is active, returns `.null` so popups never swallow a stationary mouse.
+    /// - On notched MacBooks with lyrics hanging below the notch, restricts hover-expand to the top
+    ///   menu-bar/notch height (`notchHeight`) while clicking the lyrics strip still opens Music directly.
+    public static func collapsedHoverExpandRect(
+        canvasWidth: CGFloat,
+        activeSize: CGSize,
+        topOffset: CGFloat,
+        hasHardwareNotch: Bool,
+        hardwareNotchHeight: CGFloat,
+        isNotchForm: Bool,
+        hasActiveToast: Bool
+    ) -> CGRect {
+        guard !hasActiveToast else { return .null }
+        let centerX = canvasWidth / 2.0
+        let insetX: CGFloat = 4
+        let width = max(44, activeSize.width - insetX * 2)
+        let maxHoverHeight: CGFloat
+        if hasHardwareNotch && isNotchForm {
+            maxHoverHeight = min(activeSize.height, max(30, hardwareNotchHeight))
+        } else {
+            maxHoverHeight = min(activeSize.height, 30)
+        }
+        return CGRect(
+            x: centerX - width / 2,
+            y: max(0, topOffset),
+            width: width,
+            height: maxHoverHeight
+        )
     }
 }
