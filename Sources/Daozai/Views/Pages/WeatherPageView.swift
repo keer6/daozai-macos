@@ -8,6 +8,7 @@ public struct WeatherPageView: View {
     @State private var showSolarArc = false
     @State private var showCitySwitcher = false
     @State private var newCityDraft = ""
+    @State private var qweatherUsage = WeatherService.qweatherMonthlyUsage()
 
     public var body: some View {
         ZStack {
@@ -32,13 +33,22 @@ public struct WeatherPageView: View {
         }
         .animation(.easeInOut(duration: 0.18), value: showSolarArc)
         .animation(.easeInOut(duration: 0.18), value: showCitySwitcher)
+        .onAppear {
+            qweatherUsage = WeatherService.qweatherMonthlyUsage()
+        }
+        .onChange(of: vm.weatherLoading) { _, _ in
+            qweatherUsage = WeatherService.qweatherMonthlyUsage()
+        }
+        .onChange(of: vm.settings.weatherProvider) { _, _ in
+            qweatherUsage = WeatherService.qweatherMonthlyUsage()
+        }
     }
 
     private var emptyWeatherState: some View {
         VStack(spacing: 8) {
             if vm.weatherLoading {
                 ProgressView().controlSize(.small)
-                Text("正在获取 Open-Meteo 天气…")
+                Text("正在获取 \(vm.settings.weatherProvider == .qweather ? "和风天气" : "Open-Meteo") 天气…")
                     .font(.system(size: 11.5))
                     .foregroundStyle(palette.secondaryText)
             } else {
@@ -48,6 +58,8 @@ public struct WeatherPageView: View {
                 Text(vm.weatherError ?? "暂未获取天气")
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondaryText)
+                    .multilineTextAlignment(.center)
+                providerSourceBadge
                 HStack(spacing: 8) {
                     Button("刷新天气") { vm.refreshWeather() }
                         .buttonStyle(.plain)
@@ -72,6 +84,41 @@ public struct WeatherPageView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var providerSourceBadge: some View {
+        let isQWeather = vm.settings.weatherProvider == .qweather
+        let quotaColor: Color = qweatherUsage >= QWeatherBudgetTracker.monthlyLimit
+            ? DaozaiColors.red
+            : (qweatherUsage >= 4000 ? DaozaiColors.orange : DaozaiColors.cyan)
+
+        return HStack(spacing: 4) {
+            Text(isQWeather ? "和风天气 QWeather" : "Open-Meteo")
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(isQWeather ? DaozaiColors.cyan : palette.dimText)
+                .padding(.horizontal, 5.5)
+                .padding(.vertical, 1.5)
+                .background(
+                    Capsule().fill(
+                        isQWeather ? DaozaiColors.cyan.opacity(palette.isLight ? 0.14 : 0.16) : palette.buttonBackground.opacity(0.85)
+                    )
+                )
+
+            if isQWeather {
+                Text("\(qweatherUsage) / \(QWeatherBudgetTracker.monthlyLimit)")
+                    .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(quotaColor)
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 1.5)
+                    .background(
+                        Capsule().fill(quotaColor.opacity(palette.isLight ? 0.14 : 0.15))
+                    )
+                    .help("和风天气本月请求额度（\(qweatherUsage) / \(QWeatherBudgetTracker.monthlyLimit)）")
+            }
+        }
+        .help(isQWeather && !vm.settings.qweatherHost.isEmpty
+            ? "数据源：和风天气（\(vm.settings.qweatherHost)）"
+            : "数据源：\(isQWeather ? "和风天气 QWeather" : "Open-Meteo")")
+    }
+
     private func weatherBody(_ w: WeatherSnapshot) -> some View {
         let todayHi = w.daily.first.map { Int(round($0.high)) } ?? Int(round(w.temperature))
         let todayLo = w.daily.first.map { Int(round($0.low)) } ?? Int(round(w.temperature))
@@ -85,9 +132,9 @@ public struct WeatherPageView: View {
                         .font(.system(size: 32))
                         .frame(width: 40)
 
-                    VStack(alignment: .leading, spacing: 1) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text("\(Int(round(w.temperature)))°")
-                            .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                            .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(palette.primaryText)
                         HStack(spacing: 5) {
                             Text(w.conditionText)
@@ -122,6 +169,8 @@ public struct WeatherPageView: View {
                             .help("刷新天气")
                         }
                         .foregroundStyle(w.isStale ? DaozaiColors.orange : palette.secondaryText)
+
+                        providerSourceBadge
                     }
                 }
                 .frame(width: 170, alignment: .leading)

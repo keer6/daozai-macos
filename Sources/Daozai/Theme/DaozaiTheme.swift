@@ -37,6 +37,8 @@ public enum DaozaiColors {
         case .timeIsland: return yellow
         case .performance: return mint
         case .wireless: return cyan
+        case .aiQuota: return purple
+        case .mail: return blue
         }
     }
 }

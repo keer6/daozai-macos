@@ -37,6 +37,22 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         viewModel = DaozaiViewModel()
         islandController = IslandWindowController(viewModel: viewModel)
 
+        islandController.onOcclusionChanged = { [weak self] occluded in
+            self?.viewModel.isOccluded = occluded
+        }
+        islandController.onDragTargetChanged = { [weak self] targeted in
+            self?.viewModel.isShelfDragTargeted = targeted
+        }
+        islandController.onDragAutoExpandToShelf = { [weak self] in
+            self?.viewModel.expandForFileDrag()
+        }
+        islandController.onDragExitCollapse = { [weak self] in
+            self?.viewModel.collapseIfAutoExpandedForDrag()
+        }
+        islandController.horizontalScrollRectsProvider = { [weak self] in
+            self?.viewModel.activeHorizontalScrollRects ?? []
+        }
+
         viewModel.onSettingsChanged = { [weak self] in
             self?.islandController.repositionOnScreen()
             self?.islandController.syncCaptureExclusion()
@@ -230,6 +246,19 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         formRoot.submenu = formMenu
         menu.addItem(formRoot)
 
+        // Dock edge submenu
+        let dockMenu = NSMenu()
+        for edge in IslandDockEdge.allCases {
+            let item = NSMenuItem(title: edge.displayName, action: #selector(selectDockEdge(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = edge.rawValue
+            item.state = viewModel.settings.dockEdge == edge ? .on : .off
+            dockMenu.addItem(item)
+        }
+        let dockRoot = NSMenuItem(title: "停靠位置", action: nil, keyEquivalent: "")
+        dockRoot.submenu = dockMenu
+        menu.addItem(dockRoot)
+
         menu.addItem(.separator())
 
         let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettingsWindow), keyEquivalent: ",")
@@ -290,11 +319,17 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    @objc private func selectDockEdge(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let edge = IslandDockEdge(rawValue: raw) {
+            viewModel.settings.dockEdge = edge
+        }
+    }
+
     @objc public func openSettingsWindow() {
         if settingsWindow == nil {
             let contentView = SettingsView(vm: viewModel)
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 620, height: 460),
+                contentRect: NSRect(x: 0, y: 0, width: 680, height: 520),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false

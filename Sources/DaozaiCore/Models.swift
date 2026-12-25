@@ -54,6 +54,54 @@ public enum IslandForm: String, Codable, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum IslandDockEdge: String, Codable, CaseIterable, Identifiable, Sendable {
+    case top
+    case left
+    case right
+
+    public var id: String { rawValue }
+
+    public var isSide: Bool {
+        self == .left || self == .right
+    }
+
+    public var displayName: String {
+        switch self {
+        case .top: return "顶部停靠"
+        case .left: return "左侧停靠"
+        case .right: return "右侧停靠"
+        }
+    }
+}
+
+public enum CollapsedWingAlign: String, Codable, CaseIterable, Identifiable, Sendable {
+    case inward
+    case balanced
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .inward: return "向内聚拢"
+        case .balanced: return "左右均衡"
+        }
+    }
+}
+
+public enum WeatherProviderKind: String, Codable, CaseIterable, Identifiable, Sendable {
+    case openMeteo
+    case qweather
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .openMeteo: return "Open-Meteo"
+        case .qweather: return "和风天气"
+        }
+    }
+}
+
 // MARK: - Pages
 
 public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
@@ -67,6 +115,8 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
     case timeIsland
     case performance
     case wireless
+    case aiQuota
+    case mail
 
     public var id: String { rawValue }
 
@@ -82,6 +132,8 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
         case .timeIsland: return "时光"
         case .performance: return "系统"
         case .wireless: return "无线"
+        case .aiQuota: return "AI"
+        case .mail: return "邮箱"
         }
     }
 
@@ -97,6 +149,8 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
         case .timeIsland: return "之岛"
         case .performance: return "性能"
         case .wireless: return "设备"
+        case .aiQuota: return "额度"
+        case .mail: return "收件"
         }
     }
 
@@ -112,6 +166,8 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
         case .timeIsland: return "时光岛"
         case .performance: return "性能"
         case .wireless: return "蓝牙"
+        case .aiQuota: return "额度"
+        case .mail: return "邮箱"
         }
     }
 
@@ -127,16 +183,18 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
         case .timeIsland: return "sun.and.horizon.fill"
         case .performance: return "gauge.with.dots.needle.67percent"
         case .wireless: return "airpodspro"
+        case .aiQuota: return "sparkles"
+        case .mail: return "envelope.fill"
         }
     }
 
-    /// Uniform fixed expanded dimensions (logical points) so flipping between all 10 pages has zero width/height jump.
+    /// Uniform fixed expanded dimensions (logical points) so flipping between all 12 pages has zero width/height jump.
     public static let unifiedExpandedSize = CGSize(width: 464, height: 232)
 
     /// Per-page adaptive expanded dimensions (used when the user opts out of uniform fixed sizing).
     public var expandedSize: CGSize {
         switch self {
-        case .weather, .calendar, .timeIsland:
+        case .weather, .calendar, .timeIsland, .aiQuota, .mail:
             return CGSize(width: 464, height: 232)
         case .performance:
             return CGSize(width: 464, height: 224)
@@ -205,9 +263,40 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var bluetoothLowBatteryAlert: Bool = true
     public var upcomingEventAlertMinutes: Int = 5
 
+    // Docking & Layout (v0.6.0)
+    public var dockEdge: IslandDockEdge = .top
+    public var collapsedWingAlign: CollapsedWingAlign = .inward
+    /// 0 = auto, or 28...40 pt
+    public var collapsedWingHeight: Double = 0
+    public var oledPixelShiftEnabled: Bool = false
+
+    // Occlusion & Gestures (v0.6.0)
+    public var autoAvoidOccludingApps: Bool = false
+    public var avoidBrowsers: Bool = true
+    public var avoidAppBundleIDs: [String] = []
+    public var trackpadSwipeEnabled: Bool = true
+    public var keepOpenOnShelfDrop: Bool = false
+
+    // Weather Provider (v0.6.0)
+    public var weatherProvider: WeatherProviderKind = .openMeteo
+    public var qweatherHost: String = ""
+    public var qweatherKeySlot: String = ""
+
+    // AI Quota (v0.6.0)
+    public var showResidentAIQuota: Bool = false
+    public var aiQuotaRefreshMinutes: Int = 5
+
+    // IMAP Mail (v0.6.0)
+    public var showResidentMailBadge: Bool = true
+    public var mailPollSeconds: Int = 120
+    public var mailAutoCopyCode: Bool = false
+    public var mailNotifyNewCode: Bool = true
+    public var mailHideExpiredCodes: Bool = true
+
     public var pageOrder: [IslandPage] = IslandPage.allCases
     public var enabledPages: [IslandPage] = IslandPage.allCases
     public var hasMigratedTimeIsland: Bool = true
+    public var hasMigratedV06Pages: Bool = true
 
     // Focus
     public var focusMinutes: Int = 25
@@ -269,6 +358,34 @@ public struct AppSettings: Codable, Equatable, Sendable {
         bluetoothLowBatteryAlert = (try? c.decodeIfPresent(Bool.self, forKey: .bluetoothLowBatteryAlert)) ?? d.bluetoothLowBatteryAlert
         upcomingEventAlertMinutes = (try? c.decodeIfPresent(Int.self, forKey: .upcomingEventAlertMinutes)) ?? d.upcomingEventAlertMinutes
 
+        // v0.6.0 settings
+        dockEdge = (try? c.decodeIfPresent(IslandDockEdge.self, forKey: .dockEdge)) ?? d.dockEdge
+        collapsedWingAlign = (try? c.decodeIfPresent(CollapsedWingAlign.self, forKey: .collapsedWingAlign)) ?? d.collapsedWingAlign
+        let rawWingHeight = (try? c.decodeIfPresent(Double.self, forKey: .collapsedWingHeight)) ?? d.collapsedWingHeight
+        collapsedWingHeight = rawWingHeight <= 0 ? 0 : min(40, max(28, rawWingHeight))
+        oledPixelShiftEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .oledPixelShiftEnabled)) ?? d.oledPixelShiftEnabled
+
+        autoAvoidOccludingApps = (try? c.decodeIfPresent(Bool.self, forKey: .autoAvoidOccludingApps)) ?? d.autoAvoidOccludingApps
+        avoidBrowsers = (try? c.decodeIfPresent(Bool.self, forKey: .avoidBrowsers)) ?? d.avoidBrowsers
+        avoidAppBundleIDs = (try? c.decodeIfPresent([String].self, forKey: .avoidAppBundleIDs)) ?? d.avoidAppBundleIDs
+        trackpadSwipeEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .trackpadSwipeEnabled)) ?? d.trackpadSwipeEnabled
+        keepOpenOnShelfDrop = (try? c.decodeIfPresent(Bool.self, forKey: .keepOpenOnShelfDrop)) ?? d.keepOpenOnShelfDrop
+
+        weatherProvider = (try? c.decodeIfPresent(WeatherProviderKind.self, forKey: .weatherProvider)) ?? d.weatherProvider
+        qweatherHost = (try? c.decodeIfPresent(String.self, forKey: .qweatherHost)) ?? d.qweatherHost
+        qweatherKeySlot = (try? c.decodeIfPresent(String.self, forKey: .qweatherKeySlot)) ?? d.qweatherKeySlot
+
+        showResidentAIQuota = (try? c.decodeIfPresent(Bool.self, forKey: .showResidentAIQuota)) ?? d.showResidentAIQuota
+        let rawQuotaMins = (try? c.decodeIfPresent(Int.self, forKey: .aiQuotaRefreshMinutes)) ?? d.aiQuotaRefreshMinutes
+        aiQuotaRefreshMinutes = min(60, max(1, rawQuotaMins))
+
+        showResidentMailBadge = (try? c.decodeIfPresent(Bool.self, forKey: .showResidentMailBadge)) ?? d.showResidentMailBadge
+        let rawPoll = (try? c.decodeIfPresent(Int.self, forKey: .mailPollSeconds)) ?? d.mailPollSeconds
+        mailPollSeconds = [60, 120, 300].contains(rawPoll) ? rawPoll : d.mailPollSeconds
+        mailAutoCopyCode = (try? c.decodeIfPresent(Bool.self, forKey: .mailAutoCopyCode)) ?? d.mailAutoCopyCode
+        mailNotifyNewCode = (try? c.decodeIfPresent(Bool.self, forKey: .mailNotifyNewCode)) ?? d.mailNotifyNewCode
+        mailHideExpiredCodes = (try? c.decodeIfPresent(Bool.self, forKey: .mailHideExpiredCodes)) ?? d.mailHideExpiredCodes
+
         var decodedOrder = (try? c.decodeIfPresent([IslandPage].self, forKey: .pageOrder)) ?? IslandPage.allCases
         for p in IslandPage.allCases where !decodedOrder.contains(p) {
             decodedOrder.append(p)
@@ -276,8 +393,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
         pageOrder = decodedOrder
 
         var decodedEnabled = (try? c.decodeIfPresent([IslandPage].self, forKey: .enabledPages)) ?? d.enabledPages
-        let migrated = (try? c.decodeIfPresent(Bool.self, forKey: .hasMigratedTimeIsland)) ?? false
-        if !migrated && !decodedEnabled.contains(.timeIsland) {
+        let migratedTimeIsland = (try? c.decodeIfPresent(Bool.self, forKey: .hasMigratedTimeIsland)) ?? false
+        if !migratedTimeIsland && !decodedEnabled.contains(.timeIsland) {
             if let weatherIdx = decodedEnabled.firstIndex(of: .weather) {
                 decodedEnabled.insert(.timeIsland, at: weatherIdx + 1)
             } else {
@@ -285,6 +402,18 @@ public struct AppSettings: Codable, Equatable, Sendable {
             }
         }
         hasMigratedTimeIsland = true
+
+        let migratedV06Pages = (try? c.decodeIfPresent(Bool.self, forKey: .hasMigratedV06Pages)) ?? false
+        if !migratedV06Pages {
+            if !decodedEnabled.contains(.aiQuota) {
+                decodedEnabled.append(.aiQuota)
+            }
+            if !decodedEnabled.contains(.mail) {
+                decodedEnabled.append(.mail)
+            }
+        }
+        hasMigratedV06Pages = true
+
         enabledPages = decodedOrder.filter { decodedEnabled.contains($0) }
         if enabledPages.isEmpty { enabledPages = [.music] }
 

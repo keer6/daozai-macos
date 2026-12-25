@@ -10,10 +10,11 @@ public final class DaozaiViewModel: ObservableObject {
     // MARK: - Settings & Window State
     @Published public var settings: AppSettings {
         didSet {
-            DaozaiStorage.save(settings, to: "settings.json")
             if !settings.enabledPages.contains(currentPage), let first = settings.enabledPages.first {
                 currentPage = first
             }
+            guard !previewMode else { return }
+            DaozaiStorage.save(settings, to: "settings.json")
             if settings.clipboardEnabled {
                 clipboardService.start()
             } else {
@@ -25,15 +26,30 @@ public final class DaozaiViewModel: ObservableObject {
                 dockBadgeService.stop()
                 unreadBadges = []
             }
+            if oldValue.aiQuotaRefreshMinutes != settings.aiQuotaRefreshMinutes {
+                scheduleAIQuotaTimer()
+            }
+            if oldValue.mailPollSeconds != settings.mailPollSeconds {
+                scheduleMailTimer()
+            }
             syncGlobalHotkey()
             onSettingsChanged?()
         }
     }
 
-    @Published public var isExpanded: Bool = false
-    @Published public var isHoveringIsland: Bool = false
+    @Published public var isExpanded: Bool = false {
+        didSet { updateFrameTimerRateIfNeeded() }
+    }
+    @Published public var isHoveringIsland: Bool = false {
+        didSet { updateFrameTimerRateIfNeeded() }
+    }
     @Published public var isPinnedOpen: Bool = false
     @Published public var isFullscreenActive: Bool = false
+    @Published public var isOccluded: Bool = false
+    @Published public var isShelfDragTargeted: Bool = false {
+        didSet { updateFrameTimerRateIfNeeded() }
+    }
+    @Published public var didAutoExpandForDrag: Bool = false
     @Published public var keepAwakeActive: Bool = false
     @Published public var updateStatus: UpdateCheckStatus = .idle
     @Published public var isEditingInput: Bool = false {
@@ -47,6 +63,9 @@ public final class DaozaiViewModel: ObservableObject {
     @Published public var hardwareNotchHeight: CGFloat = 0
     @Published public var menuBarHeight: CGFloat = 28
 
+    /// Non-published horizontal scroll regions inside the island canvas for trackpad gesture disambiguation.
+    public var activeHorizontalScrollRects: [CGRect] = []
+
     // MARK: - Clock & Date
     @Published public var clockText: String = "09:41"
     @Published public var dateHeaderText: String = ""
@@ -59,11 +78,19 @@ public final class DaozaiViewModel: ObservableObject {
     @Published public var cloudTint: Color = DaozaiColors.purple
 
     // MARK: - Toast HUD
-    @Published public var activeToast: IslandToast? = nil
+    @Published public var activeToast: IslandToast? = nil {
+        didSet { updateFrameTimerRateIfNeeded() }
+    }
     private var toastDismissTask: Task<Void, Never>?
 
     // MARK: - Media & Lyrics
-    @Published public var nowPlaying: NowPlayingTrack = NowPlayingTrack()
+    @Published public var nowPlaying: NowPlayingTrack = NowPlayingTrack() {
+        didSet {
+            if oldValue.isPlaying != nowPlaying.isPlaying {
+                updateFrameTimerRateIfNeeded()
+            }
+        }
+    }
     @Published public var lyrics: ParsedLyrics = ParsedLyrics()
     @Published public var lyricsLoading: Bool = false
     @Published public var systemVolume: Double = 0.5
@@ -123,9 +150,17 @@ public final class DaozaiViewModel: ObservableObject {
     @Published public var accessibilityTrusted: Bool = false
     @Published public var cameraInUse: Bool = false
     @Published public var microphoneInUse: Bool = false
-    @Published public var screenLocked: Bool = false
+    @Published public var screenLocked: Bool = false {
+        didSet { updateFrameTimerRateIfNeeded() }
+    }
+
+    // MARK: - Feature Sub-Stores (M2)
+    public let aiQuotaStore: AIQuotaStore
+    public let mailStore: MailStore
+    public let shelfBatchStore: ShelfBatchStore
 
     // MARK: - Services
+    private let previewMode: Bool
     private let mediaService = MediaService()
     private let weatherService = WeatherService()
     private let calendarService = CalendarService()
@@ -145,22 +180,49 @@ public final class DaozaiViewModel: ObservableObject {
 
     // MARK: - Internal Timers & Gaze
     private var frameTimer: Timer?
+    private var currentFrameInterval: TimeInterval = 0
     private var secondTimer: Timer?
     private var mediaTimer: Timer?
     private var weatherTimer: Timer?
     private var bluetoothTimer: Timer?
+    private var aiQuotaTimer: Timer?
+    private var mailTimer: Timer?
     private var lastFrameDate: Date = Date()
     private var targetGaze: (Double, Double) = (0, 0)
     private var lastWaterReminderAt: Date = Date()
     private var lastStandReminderAt: Date = Date()
     private var lastEventCheckAt: Date = .distantPast
+    private var lastPetThermalCheckAt: Date = .distantPast
+    private var cachedThermalHotUsage: Double = 0
     private var alertedCalendarEventIDs: Set<String> = []
     private var knownBluetoothDeviceIDs: Set<String> = []
     private var lowBatteryAlertedIDs: Set<String> = []
     private var bluetoothWarmedUp: Bool = false
     private var topProcessSampling: Bool = false
+    private var lastHandledFreshCodeSignature: String = ""
+    private var cancellables: Set<AnyCancellable> = []
 
-    public init() {
+    public init(previewMode: Bool = false) {
+        self.previewMode = previewMode
+        self.aiQuotaStore = AIQuotaStore(previewMode: previewMode)
+        self.mailStore = MailStore(previewMode: previewMode)
+        self.shelfBatchStore = ShelfBatchStore()
+
+        if previewMode {
+            let defaults = AppSettings()
+            self.settings = defaults
+            self.currentPage = defaults.enabledPages.first ?? .music
+            self.pomodoroRemainingSeconds = defaults.focusMinutes * 60
+            self.water = WaterState()
+            self.shelfItems = []
+            self.todos = [
+                TodoItem(title: "体验岛仔 macOS 原生灵动岛", repeatRule: .none),
+                TodoItem(title: "每小时喝一口水", repeatRule: .daily)
+            ]
+            updateClockStrings()
+            return
+        }
+
         let loadedSettings = DaozaiStorage.load(AppSettings.self, from: "settings.json") ?? AppSettings()
         self.settings = loadedSettings
         self.currentPage = loadedSettings.enabledPages.first ?? .music
@@ -199,26 +261,44 @@ public final class DaozaiViewModel: ObservableObject {
     // MARK: - Computed Layout Metrics
 
     public var currentVisualSize: CGSize {
-        let notchActive = hasHardwareNotch && settings.form == .notch
-        let notchH = max(32, hardwareNotchHeight)
+        let dockEdge = settings.dockEdge
+        let notchActive = (dockEdge == .top) && hasHardwareNotch && settings.form == .notch
+        let wingH: CGFloat = settings.collapsedWingHeight > 0
+            ? CGFloat(min(40, max(28, settings.collapsedWingHeight)))
+            : (notchActive ? max(32, hardwareNotchHeight) : 30)
 
         if isExpanded {
             let base = settings.uniformExpandedSize ? IslandPage.unifiedExpandedSize : currentPage.expandedSize
+            if dockEdge.isSide {
+                let flarePad: CGFloat = settings.form == .notch ? 24 : 0
+                let extraH: CGFloat = settings.form == .notch ? 28 : 0
+                return CGSize(width: base.width + flarePad, height: base.height + extraH)
+            }
             let notchFlarePad: CGFloat = settings.form == .notch ? 36 : 0
-            let extraH: CGFloat = notchActive ? max(0, notchH - 22) : 0
+            let extraH: CGFloat = notchActive ? max(0, max(32, hardwareNotchHeight) - 22) : 0
             return CGSize(width: base.width + notchFlarePad, height: base.height + extraH)
         }
 
-        if settings.minimalMode && activeToast == nil {
+        if (settings.minimalMode || isOccluded) && activeToast == nil {
+            if dockEdge.isSide {
+                return CGSize(width: 14, height: isOccluded ? 56 : 64)
+            }
             if notchActive {
-                return CGSize(width: hardwareNotchWidth + 24, height: notchH)
+                return CGSize(width: hardwareNotchWidth + 24, height: wingH)
             }
             return CGSize(width: settings.form == .notch ? 92 : 68, height: 14)
         }
 
+        if dockEdge.isSide {
+            if activeToast != nil {
+                return CGSize(width: 36, height: 96)
+            }
+            return CGSize(width: 36, height: sideCollapsedHeight())
+        }
+
         if activeToast != nil {
             if notchActive {
-                return CGSize(width: max(hardwareNotchWidth + 110, 310), height: notchH + 30)
+                return CGSize(width: max(hardwareNotchWidth + 110, 310), height: wingH + 30)
             }
             return CGSize(width: settings.form == .notch ? 290 : 262, height: 32)
         }
@@ -226,13 +306,13 @@ public final class DaozaiViewModel: ObservableObject {
         if shouldShowCollapsedLyrics {
             if notchActive {
                 let wingW = notchedCollapsedWidth(includeWaveInWing: false)
-                return CGSize(width: max(wingW, 404), height: notchH + 30)
+                return CGSize(width: max(wingW, 404), height: wingH + 30)
             }
             return CGSize(width: settings.form == .notch ? 344 : 312, height: 30)
         }
 
         if notchActive {
-            return CGSize(width: notchedCollapsedWidth(includeWaveInWing: true), height: notchH)
+            return CGSize(width: notchedCollapsedWidth(includeWaveInWing: true), height: wingH)
         }
 
         // Non-notched display or capsule mode
@@ -241,6 +321,8 @@ public final class DaozaiViewModel: ObservableObject {
         if settings.showResidentLunar { width += 44 }
         if pomodoroRunning { width += 52 }
         if settings.showResidentWeather && weather != nil { width += 50 }
+        if settings.showResidentAIQuota && aiQuotaStore.primaryResidentSummary() != nil { width += 56 }
+        if settings.showResidentMailBadge && mailStore.unreadCount > 0 { width += 34 }
         if settings.showResidentPerformance { width += 62 }
         if settings.showResidentBluetooth { width += CGFloat(min(2, residentBluetoothDevices.count)) * 46 }
         if !unreadBadges.isEmpty { width += CGFloat(min(3, unreadBadges.count)) * 28 }
@@ -248,7 +330,26 @@ public final class DaozaiViewModel: ObservableObject {
         if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { width += 14 }
         if keepAwakeActive { width += 18 }
         if settings.form == .notch { width += 18 }
-        return CGSize(width: min(460, max(136, width)), height: 30)
+        return CGSize(width: min(460, max(136, width)), height: settings.collapsedWingHeight > 0 ? wingH : 30)
+    }
+
+    private func sideCollapsedHeight() -> CGFloat {
+        var lengths: [CGFloat] = [28] // clock
+        if settings.showPet { lengths.append(24) }
+        if pomodoroRunning { lengths.append(22) }
+        if settings.showResidentWeather && weather != nil { lengths.append(26) }
+        if nowPlaying.isPlaying { lengths.append(14) }
+        if settings.showResidentMailBadge && mailStore.unreadCount > 0 { lengths.append(22) }
+        if settings.showResidentAIQuota && aiQuotaStore.primaryResidentSummary() != nil { lengths.append(22) }
+        if settings.showResidentPerformance { lengths.append(14) }
+        if settings.showResidentBluetooth && residentBluetoothDevices.first?.primaryBattery != nil { lengths.append(22) }
+        if !unreadBadges.isEmpty { lengths.append(14) }
+        if keepAwakeActive { lengths.append(14) }
+        if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { lengths.append(10) }
+
+        let itemSum = lengths.reduce(0, +)
+        let gaps = CGFloat(max(0, lengths.count - 1)) * 6
+        return min(256, max(64, itemSum + gaps + 20))
     }
 
     private func notchedCollapsedWidth(includeWaveInWing: Bool) -> CGFloat {
@@ -257,13 +358,15 @@ public final class DaozaiViewModel: ObservableObject {
         if settings.showPet { leftWing += 44 }
         if pomodoroRunning { leftWing += 52 }
         else if settings.showResidentWeather && weather != nil { leftWing += 52 }
+        if settings.showResidentAIQuota && aiQuotaStore.primaryResidentSummary() != nil { leftWing += 56 }
 
         var rightWing: CGFloat = 52 // "17:44" tabular single-line
         if settings.showResidentLunar { rightWing += 42 }
         if settings.showResidentPerformance { rightWing += 46 }
         if settings.showResidentBluetooth && !residentBluetoothDevices.isEmpty { rightWing += 46 }
-        if !unreadBadges.isEmpty { rightWing += CGFloat(min(2, unreadBadges.count)) * 34 }
+        if settings.showResidentMailBadge && mailStore.unreadCount > 0 { rightWing += 34 }
         if includeWaveInWing && nowPlaying.isPlaying { rightWing += 26 }
+        if !unreadBadges.isEmpty { rightWing += CGFloat(min(2, unreadBadges.count)) * 34 }
         if keepAwakeActive { rightWing += 18 }
         if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { rightWing += 16 }
         rightWing += 24
@@ -407,6 +510,44 @@ public final class DaozaiViewModel: ObservableObject {
         expand()
     }
 
+    public func openSettings() {
+        onOpenSettings?()
+    }
+
+    public func copyVerificationCode(_ code: String) {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(trimmed, forType: .string)
+        showToast(IslandToast(
+            icon: "key.fill",
+            title: "已复制验证码",
+            detail: trimmed,
+            accentHex: "#30D158",
+            duration: 2.2
+        ))
+    }
+
+    public func expandForFileDrag() {
+        if !isExpanded {
+            didAutoExpandForDrag = true
+            openPage(.shelf)
+            shelfSubTab = 0
+        } else if currentPage != .shelf {
+            selectPage(.shelf)
+            shelfSubTab = 0
+        }
+    }
+
+    public func collapseIfAutoExpandedForDrag() {
+        guard didAutoExpandForDrag else { return }
+        didAutoExpandForDrag = false
+        if !isPinnedOpen && !settings.keepOpenOnShelfDrop {
+            collapse()
+        }
+    }
+
     public func nextPage() {
         let pages = enabledPages
         guard let idx = pages.firstIndex(of: currentPage), pages.count > 1 else { return }
@@ -420,14 +561,28 @@ public final class DaozaiViewModel: ObservableObject {
     }
 
     public func updatePointer(localPoint: CGPoint, canvasWidth: CGFloat) {
-        let centerX = canvasWidth / 2.0
+        let size = currentVisualSize
+        let dockEdge = settings.dockEdge
+        let canvasHeight = IslandWindowController.canvasSize(for: dockEdge).height
+        let centerX: CGFloat
+        let centerY: CGFloat
+        switch dockEdge {
+        case .top:
+            centerX = canvasWidth / 2.0
+            centerY = max(16.0, size.height / 2.0)
+        case .left:
+            centerX = size.width / 2.0
+            centerY = canvasHeight / 2.0
+        case .right:
+            centerX = canvasWidth - size.width / 2.0
+            centerY = canvasHeight / 2.0
+        }
         let dx = Double(localPoint.x - centerX)
-        let dy = Double(localPoint.y - 16.0)
+        let dy = Double(localPoint.y - centerY)
         targetGaze = PetEngine.pointerGaze(dx: dx, dy: dy)
 
-        let size = currentVisualSize
         let nx = (localPoint.x - (centerX - size.width / 2)) / max(1, size.width)
-        let ny = localPoint.y / max(1, size.height)
+        let ny = (localPoint.y - (centerY - size.height / 2)) / max(1, size.height)
         if nx >= -0.2 && nx <= 1.2 && ny >= -0.2 && ny <= 1.2 {
             normalizedCursor = CGPoint(x: max(0, min(1, nx)), y: max(0, min(1, ny)))
         }
@@ -619,6 +774,7 @@ public final class DaozaiViewModel: ObservableObject {
     // MARK: - Shelf & Clipboard Actions
 
     public func addShelfFiles(_ urls: [URL]) {
+        didAutoExpandForDrag = false
         var added = 0
         for url in urls {
             let path = url.path
@@ -629,6 +785,9 @@ public final class DaozaiViewModel: ObservableObject {
         if added > 0 {
             DaozaiStorage.save(shelfItems, to: "shelf.json")
             petEngine.react(.happy, duration: 2.0)
+            if settings.keepOpenOnShelfDrop {
+                isPinnedOpen = true
+            }
         }
     }
 
@@ -783,12 +942,20 @@ public final class DaozaiViewModel: ObservableObject {
     }
 
     public func refreshWeather() {
-        guard !weatherLoading else { return }
+        guard !previewMode, !screenLocked, !weatherLoading else { return }
         weatherLoading = true
         weatherError = nil
         let query = settings.weatherCity
+        let provider = settings.weatherProvider
+        let qweatherHost = settings.qweatherHost
+        let qweatherKeySlot = settings.qweatherKeySlot
         Task {
-            let result = await weatherService.fetchWeather(cityQuery: query)
+            let result = await weatherService.fetchWeather(
+                cityQuery: query,
+                provider: provider,
+                qweatherHost: qweatherHost,
+                qweatherKeySlot: qweatherKeySlot
+            )
             self.weatherLoading = false
             switch result {
             case .success(let snap):
@@ -803,7 +970,7 @@ public final class DaozaiViewModel: ObservableObject {
     // MARK: - Bluetooth Actions
 
     public func refreshBluetooth() {
-        guard !bluetoothScanning else { return }
+        guard !previewMode, !screenLocked, !bluetoothScanning else { return }
         bluetoothScanning = true
         bluetoothService.scanDevices { [weak self] devices in
             Task { @MainActor in
@@ -1030,15 +1197,116 @@ public final class DaozaiViewModel: ObservableObject {
             dockBadgeService.start()
         }
         syncGlobalHotkey()
+
+        aiQuotaStore.$snapshots
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
+
+        aiQuotaStore.$accounts
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
+
+        aiQuotaStore.$selectedAccountID
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
+
+        mailStore.$unreadCount
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.objectWillChange.send()
+            }
+            .store(in: &cancellables)
+
+        mailStore.$activeFreshCode
+            .receive(on: RunLoop.main)
+            .sink { [weak self] fresh in
+                guard let self, let fresh, !self.previewMode else { return }
+                let sig = "\(fresh.account)|\(fresh.code)|\(fresh.subject)"
+                guard sig != self.lastHandledFreshCodeSignature else { return }
+                self.lastHandledFreshCodeSignature = sig
+                self.handleFreshVerificationCode(fresh)
+            }
+            .store(in: &cancellables)
+    }
+
+    private func handleFreshVerificationCode(_ fresh: (code: String, account: String, subject: String)) {
+        if settings.mailAutoCopyCode {
+            let pb = NSPasteboard.general
+            pb.clearContents()
+            pb.setString(fresh.code, forType: .string)
+        }
+        showToast(IslandToast(
+            icon: "key.fill",
+            title: settings.mailAutoCopyCode ? "已自动复制验证码" : "收到邮件验证码",
+            detail: "\(fresh.code) · \(fresh.account)",
+            accentHex: "#3EACF8",
+            duration: 4.5
+        ))
+        if settings.mailNotifyNewCode {
+            sendLocalNotification(
+                title: "收到验证码 \(fresh.code)",
+                body: "\(fresh.account) · \(fresh.subject)"
+            )
+        }
+    }
+
+    private func updateFrameTimerRateIfNeeded() {
+        guard !previewMode else { return }
+        let needsFastFrame = !screenLocked && (
+            isExpanded
+            || isHoveringIsland
+            || nowPlaying.isPlaying
+            || activeToast != nil
+            || petEngine.reactionState != nil
+            || isShelfDragTargeted
+        )
+        let desiredInterval: TimeInterval = needsFastFrame ? (1.0 / 24.0) : 1.0
+        if frameTimer == nil || abs(currentFrameInterval - desiredInterval) > 0.01 {
+            frameTimer?.invalidate()
+            currentFrameInterval = desiredInterval
+            frameTimer = Timer.scheduledTimer(withTimeInterval: desiredInterval, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    self?.stepAnimation()
+                }
+            }
+        }
+    }
+
+    private func scheduleAIQuotaTimer() {
+        aiQuotaTimer?.invalidate()
+        guard !previewMode else { return }
+        let minutes = max(1, min(60, settings.aiQuotaRefreshMinutes))
+        aiQuotaTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(minutes * 60), repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.screenLocked else { return }
+                self.aiQuotaStore.refreshAll()
+            }
+        }
+    }
+
+    private func scheduleMailTimer() {
+        mailTimer?.invalidate()
+        guard !previewMode else { return }
+        let seconds = [60, 120, 300].contains(settings.mailPollSeconds) ? settings.mailPollSeconds : 120
+        mailTimer = Timer.scheduledTimer(withTimeInterval: TimeInterval(seconds), repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.screenLocked else { return }
+                self.mailStore.syncAll()
+            }
+        }
     }
 
     private func startTimers() {
-        // 24 FPS lightweight pet & waveform tick
-        frameTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 24.0, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.stepAnimation()
-            }
-        }
+        updateFrameTimerRateIfNeeded()
 
         // 1s clock, pomodoro, performance, health reminder tick
         secondTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
@@ -1067,13 +1335,23 @@ public final class DaozaiViewModel: ObservableObject {
                 self?.refreshBluetooth()
             }
         }
+
+        scheduleAIQuotaTimer()
+        scheduleMailTimer()
     }
 
     private func requestInitialData() {
+        guard !previewMode else { return }
         pollMedia()
         refreshAudioOutputs()
         refreshWeather()
         refreshBluetooth()
+        if !aiQuotaStore.accounts.isEmpty {
+            aiQuotaStore.refreshAll()
+        }
+        if !mailStore.accounts.isEmpty {
+            mailStore.syncAll()
+        }
         if settings.autoCheckUpdates {
             DispatchQueue.main.asyncAfter(deadline: .now() + 10.0) { [weak self] in
                 self?.checkForUpdates(userInitiated: false)
@@ -1082,7 +1360,7 @@ public final class DaozaiViewModel: ObservableObject {
     }
 
     private func stepAnimation() {
-        guard !screenLocked else { return }
+        guard !previewMode, !screenLocked else { return }
         let now = Date()
         let dt = min(0.1, max(0.001, now.timeIntervalSince(lastFrameDate)))
         lastFrameDate = now
@@ -1091,8 +1369,7 @@ public final class DaozaiViewModel: ObservableObject {
         let idle = SystemEventMonitor.systemIdleSeconds()
         let hour = Calendar.current.component(.hour, from: now)
         let lowBattery = (batteryPercent ?? 100) <= 15 && !isCharging
-        let thermalHot = (performance.socTempCelsius ?? 0) >= 78.0 ? 90.0 : performance.cpuUsage
-        petEngine.updateEnvironment(lowBattery: lowBattery, cpuUsage: thermalHot, hour: hour)
+        petEngine.updateEnvironment(lowBattery: lowBattery, cpuUsage: cachedThermalHotUsage, hour: hour)
 
         let baseState: PetState
         if nowPlaying.isPlaying {
@@ -1118,6 +1395,7 @@ public final class DaozaiViewModel: ObservableObject {
             targetGaze: targetGaze,
             visible: !isExpanded && settings.showPet
         )
+        updateFrameTimerRateIfNeeded()
     }
 
     private func stepSecond() {
@@ -1172,7 +1450,7 @@ public final class DaozaiViewModel: ObservableObject {
         }
 
         // Privacy hardware indicators (Camera / Microphone) every 2s
-        if settings.privacyIndicatorsEnabled && (Int(animationTime) % 2 == 0) {
+        if settings.privacyIndicatorsEnabled && (Int(now.timeIntervalSince1970) % 2 == 0) {
             let privacy = MediaPrivacyMonitor.sample()
             if privacy.cameraInUse != cameraInUse { cameraInUse = privacy.cameraInUse }
             if privacy.microphoneInUse != microphoneInUse { microphoneInUse = privacy.microphoneInUse }
@@ -1201,25 +1479,40 @@ public final class DaozaiViewModel: ObservableObject {
             }
         }
 
-        // Telemetry sampling (only when performance page visible or resident perf enabled or every 3s for pet fan)
-        let shouldSamplePerf = (isExpanded && currentPage == .performance)
-            || settings.showResidentPerformance
-            || (Int(animationTime) % 3 == 0)
-        if shouldSamplePerf {
-            let snap = performanceService.sample()
-            performance = snap
-            cpuHistory = Array(cpuHistory.dropFirst()) + [snap.cpuUsage]
-            gpuHistory = Array(gpuHistory.dropFirst()) + [snap.gpuUsage ?? 0]
-            memHistory = Array(memHistory.dropFirst()) + [snap.memoryPercent]
-            netDownHistory = Array(netDownHistory.dropFirst()) + [snap.netDownKBs]
-            diskHistory = Array(diskHistory.dropFirst()) + [snap.diskReadMBs + snap.diskWriteMBs]
+        // Telemetry sampling: skip heavy IOAccelerator / AppleSmartBattery / HIDThermalSampler when collapsed and !showResidentPerformance
+        let perfVisible = isExpanded && currentPage == .performance
+        let shouldSampleHeavyPerf = perfVisible || settings.showResidentPerformance
+        if shouldSampleHeavyPerf {
+            if perfVisible || (Int(now.timeIntervalSince1970) % 2 == 0) {
+                let snap = performanceService.sample()
+                performance = snap
+                cachedThermalHotUsage = (snap.socTempCelsius ?? 0) >= 78.0 ? 90.0 : snap.cpuUsage
+                cpuHistory = Array(cpuHistory.dropFirst()) + [snap.cpuUsage]
+                gpuHistory = Array(gpuHistory.dropFirst()) + [snap.gpuUsage ?? 0]
+                memHistory = Array(memHistory.dropFirst()) + [snap.memoryPercent]
+                netDownHistory = Array(netDownHistory.dropFirst()) + [snap.netDownKBs]
+                diskHistory = Array(diskHistory.dropFirst()) + [snap.diskReadMBs + snap.diskWriteMBs]
+            }
+        } else if now.timeIntervalSince(lastPetThermalCheckAt) >= 5.0 {
+            // Lightweight 5s OS thermal check without waking IOKit GPU/battery/HID samplers
+            lastPetThermalCheckAt = now
+            switch ProcessInfo.processInfo.thermalState {
+            case .serious, .critical:
+                cachedThermalHotUsage = 90.0
+            case .fair:
+                cachedThermalHotUsage = 50.0
+            default:
+                cachedThermalHotUsage = 10.0
+            }
         }
-        if isExpanded && currentPage == .performance && performanceDetailMode != .overview && (Int(animationTime) % 2 == 0) {
+
+        if perfVisible && performanceDetailMode != .overview && (Int(now.timeIntervalSince1970) % 2 == 0) {
             refreshTopProcesses()
         }
     }
 
     private func pollMedia() {
+        guard !previewMode, !screenLocked else { return }
         mediaService.pollNowPlaying { [weak self] track in
             Task { @MainActor in
                 guard let self else { return }

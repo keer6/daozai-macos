@@ -1,14 +1,61 @@
 import Foundation
 import DaozaiCore
 
-/// Real Open-Meteo weather client with IP geolocation, Chinese/English city search, and offline caching.
+private final class QWeatherRedirectBlocker: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
+/// Weather client supporting Open-Meteo (default) and optional QWeather (和风天气)
+/// with Keychain `X-QW-Api-Key` authentication, redirect blocking, and 5,000/month budget protection.
 public final class WeatherService: @unchecked Sendable {
     private let cacheFile = "weather-cache.json"
+    private let budgetTracker: QWeatherBudgetTracker
+    private let qweatherSession: URLSession
+    private let qweatherRedirectDelegate = QWeatherRedirectBlocker()
 
-    public init() {}
+    private let locationCacheLock = NSLock()
+    private var cachedQWeatherLocationQuery: String?
+    private var cachedQWeatherLocation: QWeatherLocation?
+
+    public init(budgetTracker: QWeatherBudgetTracker = QWeatherBudgetTracker()) {
+        self.budgetTracker = budgetTracker
+        let config = URLSessionConfiguration.ephemeral
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForRequest = 12
+        config.timeoutIntervalForResource = 18
+        self.qweatherSession = URLSession(configuration: config, delegate: qweatherRedirectDelegate, delegateQueue: nil)
+    }
 
     public func loadCached() -> WeatherSnapshot? {
         DaozaiStorage.load(WeatherSnapshot.self, from: cacheFile)
+    }
+
+    public static func qweatherMonthlyUsage(tracker: QWeatherBudgetTracker = QWeatherBudgetTracker()) -> Int {
+        tracker.currentUsage()
+    }
+
+    public static func saveQWeatherAPIKey(
+        _ apiKey: String,
+        existingSlot: String = "",
+        vault: SecretVault = KeychainSecretVault.shared
+    ) throws -> String {
+        let validated = try QWeatherHostValidator.validateAPIKey(apiKey).get()
+        let trimmedSlot = existingSlot.trimmingCharacters(in: .whitespacesAndNewlines)
+        let slot = trimmedSlot.isEmpty ? KeychainSlotGenerator.generateSlotHex() : trimmedSlot
+        try vault.save(service: KeychainService.qweather, account: slot, secret: validated)
+        return slot
     }
 
     public func fetchWeather(cityQuery: String) async -> Result<WeatherSnapshot, Error> {
@@ -32,6 +79,248 @@ public final class WeatherService: @unchecked Sendable {
             return .failure(error)
         }
     }
+
+    public func fetchWeather(
+        cityQuery: String,
+        provider: WeatherProviderKind,
+        qweatherHost: String,
+        qweatherKeySlot: String,
+        vault: SecretVault = KeychainSecretVault.shared
+    ) async -> Result<WeatherSnapshot, Error> {
+        guard provider == .qweather else {
+            return await fetchWeather(cityQuery: cityQuery)
+        }
+
+        do {
+            let host = try QWeatherHostValidator.normalizeHost(qweatherHost).get()
+            let slot = qweatherKeySlot.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !slot.isEmpty,
+                  let rawKey = vault.load(service: KeychainService.qweather, account: slot)
+            else {
+                throw QWeatherError.invalidAPIKey
+            }
+            let apiKey = try QWeatherHostValidator.validateAPIKey(rawKey).get()
+
+            let location = try await resolveQWeatherLocation(
+                cityQuery: cityQuery,
+                host: host,
+                apiKey: apiKey
+            )
+
+            let currentData = try await performQWeatherRequest(
+                host: host,
+                path: String(format: "/weather/v1/current/%.2f/%.2f", location.latitude, location.longitude),
+                queryItems: [
+                    URLQueryItem(name: "localTime", value: "true"),
+                    URLQueryItem(name: "lang", value: "zh")
+                ],
+                apiKey: apiKey
+            )
+            let current = try QWeatherParser.parseCurrentWeather(data: currentData, location: location)
+
+            let dailyData = try await performQWeatherRequest(
+                host: host,
+                path: String(format: "/weather/v1/daily/%.2f/%.2f", location.latitude, location.longitude),
+                queryItems: [
+                    URLQueryItem(name: "localTime", value: "true"),
+                    URLQueryItem(name: "lang", value: "zh"),
+                    URLQueryItem(name: "days", value: "7")
+                ],
+                apiKey: apiKey
+            )
+            let daily = try QWeatherParser.parseDailyForecast(data: dailyData, location: location)
+
+            // Hourly forecast is fetched opportunistically; failure does not discard current/daily weather.
+            var hourly: [WeatherHourForecast] = []
+            if let hourlyData = try? await performQWeatherRequest(
+                host: host,
+                path: String(format: "/weather/v1/hourly/%.2f/%.2f", location.latitude, location.longitude),
+                queryItems: [
+                    URLQueryItem(name: "localTime", value: "true"),
+                    URLQueryItem(name: "lang", value: "zh"),
+                    URLQueryItem(name: "hours", value: "24")
+                ],
+                apiKey: apiKey
+            ) {
+                hourly = QWeatherParser.parseHourlyForecast(data: hourlyData, location: location)
+            }
+
+            let snapshot = QWeatherParser.makeWeatherSnapshot(
+                location: location,
+                current: current,
+                daily: daily,
+                hourly: hourly
+            )
+            DaozaiStorage.save(snapshot, to: cacheFile)
+            return .success(snapshot)
+        } catch let qwErr as QWeatherError {
+            if !qwErr.pausesAutoRetry && qwErr != .invalidHost && qwErr != .invalidAPIKey,
+               var cached = loadCached() {
+                cached.isStale = true
+                return .success(cached)
+            }
+            return .failure(qwErr)
+        } catch {
+            if var cached = loadCached() {
+                cached.isStale = true
+                return .success(cached)
+            }
+            return .failure(error)
+        }
+    }
+
+    public func testQWeatherConnection(host: String, apiKey: String) async -> Result<String, Error> {
+        do {
+            let normalizedHost = try QWeatherHostValidator.normalizeHost(host).get()
+            let validatedKey = try QWeatherHostValidator.validateAPIKey(apiKey).get()
+            let lookupData = try await performQWeatherRequest(
+                host: normalizedHost,
+                path: "/geo/v2/city/lookup",
+                queryItems: [
+                    URLQueryItem(name: "location", value: "北京"),
+                    URLQueryItem(name: "number", value: "1"),
+                    URLQueryItem(name: "lang", value: "zh")
+                ],
+                apiKey: validatedKey
+            )
+            let locations = try QWeatherParser.parseCityLookup(data: lookupData)
+            guard let first = locations.first else {
+                throw QWeatherError.invalidResponse
+            }
+            let currentData = try await performQWeatherRequest(
+                host: normalizedHost,
+                path: String(format: "/weather/v1/current/%.2f/%.2f", first.latitude, first.longitude),
+                queryItems: [
+                    URLQueryItem(name: "localTime", value: "true"),
+                    URLQueryItem(name: "lang", value: "zh")
+                ],
+                apiKey: validatedKey
+            )
+            let current = try QWeatherParser.parseCurrentWeather(data: currentData, location: first)
+            return .success("连接成功：\(first.name) \(Int(round(current.temperature)))°C")
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    // MARK: - QWeather Internals
+
+    private func getCachedLocation(for key: String) -> QWeatherLocation? {
+        locationCacheLock.lock()
+        defer { locationCacheLock.unlock() }
+        return cachedQWeatherLocationQuery == key ? cachedQWeatherLocation : nil
+    }
+
+    private func setCachedLocation(_ location: QWeatherLocation, for key: String) {
+        locationCacheLock.lock()
+        defer { locationCacheLock.unlock() }
+        cachedQWeatherLocationQuery = key
+        cachedQWeatherLocation = location
+    }
+
+    private func resolveQWeatherLocation(
+        cityQuery: String,
+        host: String,
+        apiKey: String
+    ) async throws -> QWeatherLocation {
+        let trimmed = cityQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cacheKey = "\(host)|\(trimmed.lowercased())"
+
+        if let cachedHit = getCachedLocation(for: cacheKey) {
+            return cachedHit
+        }
+
+        let resolved: QWeatherLocation
+        if trimmed.isEmpty {
+            let ipLoc = try await resolveByIP()
+            resolved = QWeatherLocation(
+                name: ipLoc.name,
+                latitude: ipLoc.latitude,
+                longitude: ipLoc.longitude,
+                timezoneID: TimeZone.current.identifier
+            )
+        } else {
+            let data = try await performQWeatherRequest(
+                host: host,
+                path: "/geo/v2/city/lookup",
+                queryItems: [
+                    URLQueryItem(name: "location", value: trimmed),
+                    URLQueryItem(name: "number", value: "10"),
+                    URLQueryItem(name: "lang", value: "zh")
+                ],
+                apiKey: apiKey
+            )
+            let items = try QWeatherParser.parseCityLookup(data: data)
+            guard let first = items.first else {
+                throw WeatherError.cityNotFound(trimmed)
+            }
+            resolved = first
+        }
+
+        setCachedLocation(resolved, for: cacheKey)
+        return resolved
+    }
+
+    private func performQWeatherRequest(
+        host: String,
+        path: String,
+        queryItems: [URLQueryItem],
+        apiKey: String
+    ) async throws -> Data {
+        try budgetTracker.reserveAttempt()
+
+        var comps = URLComponents()
+        comps.scheme = "https"
+        comps.host = host
+        comps.path = path
+        comps.queryItems = queryItems
+        guard let url = comps.url else {
+            throw QWeatherError.invalidHost
+        }
+
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = "GET"
+        request.httpShouldHandleCookies = false
+        request.setValue(apiKey, forHTTPHeaderField: "X-QW-Api-Key")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+
+        let bytesStream: URLSession.AsyncBytes
+        let response: URLResponse
+        do {
+            (bytesStream, response) = try await qweatherSession.bytes(for: request)
+        } catch {
+            throw QWeatherError.networkError
+        }
+
+        guard let http = response as? HTTPURLResponse else {
+            throw QWeatherError.invalidResponse
+        }
+        switch http.statusCode {
+        case 200:
+            break
+        case 401, 402, 403:
+            throw QWeatherError.authFailed
+        case 429:
+            throw QWeatherError.rateLimited
+        default:
+            throw QWeatherError.invalidResponse
+        }
+
+        let maxBytes = 1_048_576
+        if http.expectedContentLength > Int64(maxBytes) {
+            throw QWeatherError.invalidResponse
+        }
+        var buffer = Data()
+        for try await byte in bytesStream {
+            if buffer.count >= maxBytes {
+                throw QWeatherError.invalidResponse
+            }
+            buffer.append(byte)
+        }
+        return buffer
+    }
+
+    // MARK: - Open-Meteo & IP Geolocation
 
     private func resolveByIP() async throws -> ResolvedLocation {
         // Primary: ipwho.is (same as original Daozai)

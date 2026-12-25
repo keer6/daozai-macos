@@ -11,86 +11,149 @@ public struct IslandRootView: View {
 
     public var body: some View {
         let palette = SkinPalette(skin: viewModel.settings.skin)
+        let dockEdge = viewModel.settings.dockEdge
         let visualSize = viewModel.currentVisualSize
-        let topPad: CGFloat = viewModel.settings.form == .capsule
+        let canvasSize = IslandWindowController.canvasSize(for: dockEdge)
+        let scale = CGFloat(max(0.8, min(1.4, viewModel.settings.scale)))
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+
+        let notchActive = (dockEdge == .top) && viewModel.hasHardwareNotch && viewModel.settings.form == .notch
+        let topPad: CGFloat = (dockEdge == .top && viewModel.settings.form == .capsule)
             ? (viewModel.hasHardwareNotch ? viewModel.hardwareNotchHeight + 6 : 6)
             : 0
+        let leadingPad: CGFloat = (dockEdge == .left && viewModel.settings.form == .capsule) ? 6 : 0
+        let trailingPad: CGFloat = (dockEdge == .right && viewModel.settings.form == .capsule) ? 6 : 0
 
-        VStack(spacing: 0) {
-            ZStack {
-                IslandSkinBackground(
-                    skin: viewModel.settings.skin,
-                    form: viewModel.settings.form,
-                    isExpanded: viewModel.isExpanded,
-                    isMinimal: viewModel.settings.minimalMode && viewModel.activeToast == nil,
-                    mergeCollapsedHardwareNotch: viewModel.hasHardwareNotch
-                        && viewModel.settings.form == .notch
-                        && viewModel.settings.notchPureBlackWhenCollapsed
-                        && viewModel.activeToast == nil
-                        && !viewModel.shouldShowCollapsedLyrics,
-                    cloudTint: viewModel.cloudTint,
-                    normalizedCursor: viewModel.normalizedCursor
+        let containerAlignment: Alignment = {
+            switch dockEdge {
+            case .top: return .top
+            case .left: return .leading
+            case .right: return .trailing
+            }
+        }()
+        let scaleAnchor: UnitPoint = {
+            switch dockEdge {
+            case .top: return .top
+            case .left: return .leading
+            case .right: return .trailing
+            }
+        }()
+
+        let islandShell = ZStack {
+            IslandSkinBackground(
+                skin: viewModel.settings.skin,
+                form: viewModel.settings.form,
+                isExpanded: viewModel.isExpanded,
+                isMinimal: (viewModel.settings.minimalMode || viewModel.isOccluded) && viewModel.activeToast == nil,
+                dockEdge: dockEdge,
+                mergeCollapsedHardwareNotch: notchActive
+                    && viewModel.settings.notchPureBlackWhenCollapsed
+                    && viewModel.activeToast == nil
+                    && !viewModel.shouldShowCollapsedLyrics,
+                cloudTint: viewModel.cloudTint,
+                normalizedCursor: viewModel.normalizedCursor
+            )
+
+            if viewModel.isExpanded {
+                expandedShell(palette: palette)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: scaleAnchor)))
+            } else {
+                CollapsedIslandView(
+                    vm: viewModel,
+                    palette: palette,
+                    aiQuotaStore: viewModel.aiQuotaStore,
+                    mailStore: viewModel.mailStore,
+                    isOccluded: viewModel.isOccluded
                 )
-
-                if viewModel.isExpanded {
-                    expandedShell(palette: palette)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
-                } else {
-                    CollapsedIslandView(vm: viewModel, palette: palette)
-                        .onTapGesture {
-                            viewModel.expand()
-                        }
-                        .transition(.opacity)
+                .onTapGesture {
+                    viewModel.expand()
                 }
+                .transition(.opacity)
             }
-            .contextMenu {
-                Button(viewModel.isExpanded ? "收起小岛" : "展开小岛") {
-                    viewModel.toggleExpand()
-                }
-                Button(viewModel.isPinnedOpen ? "取消保持展开" : "保持展开") {
-                    viewModel.isPinnedOpen.toggle()
-                    if viewModel.isPinnedOpen { viewModel.expand() }
-                }
-                Button(viewModel.keepAwakeActive ? "关闭保持亮屏（防休眠）" : "开启保持亮屏（防休眠）") {
-                    viewModel.toggleKeepAwake()
-                }
-                Divider()
-                Button("设置…") {
-                    viewModel.onOpenSettings?()
-                }
-                Divider()
-                Button("退出岛仔", role: .destructive) {
-                    NSApp.terminate(nil)
-                }
-            }
-            .frame(width: visualSize.width, height: visualSize.height)
-            .padding(.top, topPad)
-            .onDrop(of: [.fileURL], isTargeted: nil) { providers in
-                handleFileDrop(providers)
-            }
-
-            Spacer(minLength: 0)
         }
+        .contextMenu {
+            Button(viewModel.isExpanded ? "收起小岛" : "展开小岛") {
+                viewModel.toggleExpand()
+            }
+            Button(viewModel.isPinnedOpen ? "取消保持展开" : "保持展开") {
+                viewModel.isPinnedOpen.toggle()
+                if viewModel.isPinnedOpen { viewModel.expand() }
+            }
+            Button(viewModel.keepAwakeActive ? "关闭保持亮屏（防休眠）" : "开启保持亮屏（防休眠）") {
+                viewModel.toggleKeepAwake()
+            }
+            Divider()
+            Button("设置…") {
+                viewModel.openSettings()
+            }
+            Divider()
+            Button("退出岛仔", role: .destructive) {
+                NSApp.terminate(nil)
+            }
+        }
+        .frame(width: visualSize.width, height: visualSize.height)
+        .padding(.top, topPad)
+        .padding(.leading, leadingPad)
+        .padding(.trailing, trailingPad)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            handleFileDrop(providers)
+        }
+
+        Group {
+            switch dockEdge {
+            case .top:
+                VStack(spacing: 0) {
+                    islandShell
+                    Spacer(minLength: 0)
+                }
+            case .left:
+                HStack(spacing: 0) {
+                    islandShell
+                    Spacer(minLength: 0)
+                }
+            case .right:
+                HStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    islandShell
+                }
+            }
+        }
+        .coordinateSpace(name: "islandCanvas")
         .frame(
-            width: IslandWindowController.canvasWidth,
-            height: IslandWindowController.canvasHeight,
-            alignment: .top
+            width: canvasSize.width,
+            height: canvasSize.height,
+            alignment: containerAlignment
         )
-        .scaleEffect(CGFloat(max(0.8, min(1.4, viewModel.settings.scale))), anchor: .top)
+        .scaleEffect(scale, anchor: scaleAnchor)
         .frame(
-            width: IslandWindowController.canvasWidth * CGFloat(max(0.8, min(1.4, viewModel.settings.scale))),
-            height: IslandWindowController.canvasHeight * CGFloat(max(0.8, min(1.4, viewModel.settings.scale))),
-            alignment: .top
+            width: canvasSize.width * scale,
+            height: canvasSize.height * scale,
+            alignment: containerAlignment
         )
-        .animation(.spring(response: 0.22, dampingFraction: 0.80), value: viewModel.isExpanded)
-        .animation(.spring(response: 0.24, dampingFraction: 0.82), value: viewModel.currentPage)
-        .animation(.spring(response: 0.22, dampingFraction: 0.85), value: viewModel.activeToast?.id)
+        .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.80), value: viewModel.isExpanded)
+        .animation(reduceMotion ? nil : .spring(response: 0.24, dampingFraction: 0.82), value: viewModel.currentPage)
+        .animation(reduceMotion ? nil : .spring(response: 0.22, dampingFraction: 0.85), value: viewModel.activeToast?.id)
+        .onChange(of: viewModel.isExpanded) { _, expanded in
+            if !expanded {
+                viewModel.activeHorizontalScrollRects = []
+            }
+        }
+        .onChange(of: viewModel.currentPage) { _, page in
+            if page != .shelf {
+                viewModel.activeHorizontalScrollRects = []
+            }
+        }
     }
 
     private func expandedShell(palette: SkinPalette) -> some View {
-        let sideInset: CGFloat = viewModel.settings.form == .notch ? 20 : 8
+        let dockEdge = viewModel.settings.dockEdge
+        let form = viewModel.settings.form
+        let notchActive = (dockEdge == .top) && viewModel.hasHardwareNotch && form == .notch
+        let leadingInset: CGFloat = form == .notch ? (dockEdge == .right ? 10 : 18) : 8
+        let trailingInset: CGFloat = form == .notch ? (dockEdge == .left ? 10 : 18) : 8
+        let topInset: CGFloat = notchActive ? 0 : (dockEdge.isSide && form == .notch ? 16 : 8)
+        let bottomInset: CGFloat = dockEdge.isSide && form == .notch ? 14 : 8
         let accent = DaozaiColors.accent(for: viewModel.currentPage)
-        let notchActive = viewModel.hasHardwareNotch && viewModel.settings.form == .notch
 
         return VStack(spacing: 0) {
             // Top bar: flanks the physical MacBook notch on notched screens so nothing is hidden behind the camera
@@ -190,7 +253,7 @@ public struct IslandRootView: View {
                     .help(viewModel.isPinnedOpen ? "取消保持展开" : "保持展开")
 
                     Button {
-                        viewModel.onOpenSettings?()
+                        viewModel.openSettings()
                     } label: {
                         Image(systemName: "gearshape")
                             .font(.system(size: 11.5, weight: .medium))
@@ -202,8 +265,9 @@ public struct IslandRootView: View {
                 }
             }
             .frame(height: notchActive ? max(32, viewModel.hardwareNotchHeight) : 26)
-            .padding(.horizontal, sideInset + 10)
-            .padding(.top, notchActive ? 0 : 8)
+            .padding(.leading, leadingInset + 10)
+            .padding(.trailing, trailingInset + 10)
+            .padding(.top, topInset)
             .padding(.bottom, 5)
 
             // Middle content row with left/right circular navigation arrows
@@ -223,7 +287,26 @@ public struct IslandRootView: View {
                     case .health:
                         HealthPageView(vm: viewModel, palette: palette)
                     case .shelf:
-                        ShelfPageView(vm: viewModel, palette: palette)
+                        ShelfPageView(
+                            vm: viewModel,
+                            palette: palette,
+                            batchStore: viewModel.shelfBatchStore,
+                            isDragTargeted: viewModel.isShelfDragTargeted
+                        )
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear
+                                    .onAppear {
+                                        updateShelfHorizontalRect(geo: geo)
+                                    }
+                                    .onChange(of: viewModel.shelfItems.count) { _, _ in
+                                        updateShelfHorizontalRect(geo: geo)
+                                    }
+                                    .onChange(of: viewModel.shelfSubTab) { _, _ in
+                                        updateShelfHorizontalRect(geo: geo)
+                                    }
+                            }
+                        )
                     case .todo:
                         TodoPageView(vm: viewModel, palette: palette)
                     case .calendar:
@@ -236,6 +319,21 @@ public struct IslandRootView: View {
                         PerformancePageView(vm: viewModel, palette: palette)
                     case .wireless:
                         WirelessPageView(vm: viewModel, palette: palette)
+                    case .aiQuota:
+                        AIQuotaPageView(
+                            store: viewModel.aiQuotaStore,
+                            palette: palette,
+                            onOpenSettings: { viewModel.openSettings() }
+                        )
+                    case .mail:
+                        MailPageView(
+                            store: viewModel.mailStore,
+                            palette: palette,
+                            isEditingInput: $viewModel.isEditingInput,
+                            onCopyCode: { code in viewModel.copyVerificationCode(code) },
+                            onOpenSettings: { viewModel.openSettings() },
+                            hideExpiredCodes: viewModel.settings.mailHideExpiredCodes
+                        )
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -248,7 +346,8 @@ public struct IslandRootView: View {
                     }
                 }
             }
-            .padding(.horizontal, sideInset + 4)
+            .padding(.leading, leadingInset + 4)
+            .padding(.trailing, trailingInset + 4)
 
             // Bottom page indicator dots (clickable!)
             if viewModel.enabledPages.count > 1 {
@@ -267,10 +366,26 @@ public struct IslandRootView: View {
                     }
                 }
                 .padding(.top, 5)
-                .padding(.bottom, 8)
+                .padding(.bottom, bottomInset)
             } else {
-                Spacer().frame(height: 8)
+                Spacer().frame(height: bottomInset)
             }
+        }
+    }
+
+    private func updateShelfHorizontalRect(geo: GeometryProxy) {
+        if viewModel.isExpanded && viewModel.currentPage == .shelf && viewModel.shelfSubTab == 0 && !viewModel.shelfItems.isEmpty {
+            let rect = geo.frame(in: .named("islandCanvas"))
+            // Exclude top toolbar (~28pt) and bottom batch bar (~34pt) so only the horizontal card strip captures horizontal scroll
+            let stripRect = CGRect(
+                x: rect.minX,
+                y: rect.minY + 28,
+                width: rect.width,
+                height: max(20, rect.height - 62)
+            )
+            viewModel.activeHorizontalScrollRects = [stripRect]
+        } else {
+            viewModel.activeHorizontalScrollRects = []
         }
     }
 

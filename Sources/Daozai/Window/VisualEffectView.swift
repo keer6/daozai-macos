@@ -76,7 +76,8 @@ public struct NativeLiquidGlassView: NSViewRepresentable {
             nsView.setValue(tintColor, forKey: "tintColor")
         }
         if nsView.responds(to: NSSelectorFromString("setEffectIsInteractive:")) {
-            nsView.setValue(true, forKey: "effectIsInteractive")
+            let interactive = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            nsView.setValue(interactive, forKey: "effectIsInteractive")
         }
     }
 }
@@ -86,6 +87,7 @@ public struct IslandSkinBackground: View {
     public let form: IslandForm
     public let isExpanded: Bool
     public let isMinimal: Bool
+    public let dockEdge: IslandDockEdge
     public let mergeCollapsedHardwareNotch: Bool
     public let cloudTint: Color
     public let normalizedCursor: CGPoint // 0..1 inside island
@@ -95,6 +97,7 @@ public struct IslandSkinBackground: View {
         form: IslandForm,
         isExpanded: Bool,
         isMinimal: Bool,
+        dockEdge: IslandDockEdge = .top,
         mergeCollapsedHardwareNotch: Bool = false,
         cloudTint: Color,
         normalizedCursor: CGPoint
@@ -103,18 +106,31 @@ public struct IslandSkinBackground: View {
         self.form = form
         self.isExpanded = isExpanded
         self.isMinimal = isMinimal
+        self.dockEdge = dockEdge
         self.mergeCollapsedHardwareNotch = mergeCollapsedHardwareNotch
         self.cloudTint = cloudTint
         self.normalizedCursor = normalizedCursor
     }
 
     public var body: some View {
-        let shape = AnyIslandShape(form: form, isExpanded: isExpanded, isMinimal: isMinimal)
+        let shape = AnyIslandShape(
+            form: form,
+            isExpanded: isExpanded,
+            isMinimal: isMinimal,
+            dockEdge: dockEdge
+        )
         let palette = SkinPalette(skin: skin)
         let reduceTransparency = NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let effectiveCursor = reduceMotion
+            ? CGPoint(x: 0.5, y: 0.5)
+            : CGPoint(
+                x: max(0.1, min(0.9, normalizedCursor.x)),
+                y: max(0.1, min(0.9, normalizedCursor.y))
+            )
 
-        // On notched MacBooks, keeping the collapsed notch pure OLED black avoids a bright glass seam around the physical camera cutout.
-        if mergeCollapsedHardwareNotch && !isExpanded {
+        // On notched MacBooks, keeping the collapsed top notch pure OLED black avoids a bright glass seam around the physical camera cutout.
+        if dockEdge == .top && mergeCollapsedHardwareNotch && !isExpanded {
             Color.black
                 .clipShape(shape)
                 .shadow(color: Color.black.opacity(0.18), radius: 6, x: 0, y: 2)
@@ -221,10 +237,7 @@ public struct IslandSkinBackground: View {
                                 cloudTint.opacity(0.18),
                                 Color.clear
                             ],
-                            center: UnitPoint(
-                                x: max(0.1, min(0.9, normalizedCursor.x)),
-                                y: max(0.1, min(0.9, normalizedCursor.y))
-                            ),
+                            center: UnitPoint(x: effectiveCursor.x, y: effectiveCursor.y),
                             startRadius: 12,
                             endRadius: isExpanded ? 260 : 120
                         )
@@ -248,8 +261,8 @@ public struct IslandSkinBackground: View {
             .shadow(
                 color: Color.black.opacity(isExpanded ? 0.34 : (form == .capsule ? 0.25 : 0.16)),
                 radius: isExpanded ? 18 : 8,
-                x: 0,
-                y: isExpanded ? 8 : 3
+                x: dockEdge == .left ? (isExpanded ? 6 : 2) : (dockEdge == .right ? (isExpanded ? -6 : -2) : 0),
+                y: dockEdge == .top ? (isExpanded ? 8 : 3) : 2
             )
         }
     }

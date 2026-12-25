@@ -13,7 +13,7 @@ public enum PreviewRenderer {
         savePNG(skinsView, size: CGSize(width: 1120, height: 640), to: outputDir.appendingPathComponent("preview-skins.png"))
 
         let pagesView = PagesShowcaseBoard()
-        savePNG(pagesView, size: CGSize(width: 1120, height: 676), to: outputDir.appendingPathComponent("preview-pages.png"))
+        savePNG(pagesView, size: CGSize(width: 1120, height: 964), to: outputDir.appendingPathComponent("preview-pages.png"))
     }
 
     private static func savePNG<V: View>(_ view: V, size: CGSize, to url: URL) {
@@ -27,7 +27,7 @@ public enum PreviewRenderer {
     }
 
     static func makeDemoViewModel(page: IslandPage, skin: IslandSkin, form: IslandForm = .notch) -> DaozaiViewModel {
-        let vm = DaozaiViewModel()
+        let vm = DaozaiViewModel(previewMode: true)
         vm.settings.skin = skin
         vm.settings.form = form
         vm.settings.showPet = true
@@ -321,11 +321,11 @@ private struct PagesShowcaseBoard: View {
 
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .lastTextBaseline) {
-                    Text("十大原生效率模块 · 统一等高卡片 × 时光之岛 × Apple Silicon")
-                        .font(.system(size: 20.5, weight: .bold))
+                    Text("十二大原生效率模块 · 统一等高卡片 × AI 额度 × IMAP 邮箱 × Apple Silicon")
+                        .font(.system(size: 19.5, weight: .bold))
                         .foregroundStyle(.white)
                     Spacer()
-                    Text("v0.5.0")
+                    Text("v0.6.0")
                         .font(.system(size: 13, weight: .bold, design: .rounded))
                         .foregroundStyle(DaozaiColors.cyan)
                         .padding(.horizontal, 10)
@@ -333,15 +333,20 @@ private struct PagesShowcaseBoard: View {
                         .background(Capsule().fill(DaozaiColors.cyan.opacity(0.16)))
                 }
 
-                // Row 1 & Row 2: All 4 cards rendered at the exact same unified height (240pt)
+                // Row 1..3: All 6 hero cards rendered at the exact same unified height (240pt)
                 HStack(alignment: .top, spacing: 20) {
                     pageTile(title: "音乐控制 · 歌词偏移 · 音频输出切换", page: .music, height: 240)
                     pageTile(title: "Apple Silicon 性能（点击 CPU / 内存看 Top 5 进程）", page: .performance, height: 240)
                 }
 
                 HStack(alignment: .top, spacing: 20) {
-                    pageTile(title: "当地天气 · 太阳弧线 · 多城市快切", page: .weather, height: 240)
+                    pageTile(title: "当地天气 · 太阳弧线 · 和风天气双源", page: .weather, height: 240)
                     pageTile(title: "时光之岛（12 小时天气 × 日程 × 待办融合轴）", page: .timeIsland, height: 240)
+                }
+
+                HStack(alignment: .top, spacing: 20) {
+                    aiQuotaPreviewTile(height: 240)
+                    mailPreviewTile(height: 240)
                 }
             }
             .padding(28)
@@ -398,6 +403,266 @@ private struct PagesShowcaseBoard: View {
             .frame(width: 520, height: height)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Static non-scrolling AI Quota preview so ImageRenderer displays gauges & switcher crisply.
+    private func aiQuotaPreviewTile(height: CGFloat) -> some View {
+        let palette = SkinPalette(skin: .classicBlack)
+        let shape = AnyIslandShape(form: .notch, isExpanded: true, isMinimal: false)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("AI 额度监控（DeepSeek / GLM / MiniMax / 中转站 / 本机 CLI）")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.86))
+
+            ZStack {
+                Color.black
+                    .clipShape(shape)
+                    .overlay(shape.stroke(Color.white.opacity(0.10), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 8)
+
+                VStack(spacing: 8) {
+                    HStack {
+                        HStack(spacing: 1) {
+                            Text("AI").font(.system(size: 13.5, weight: .bold)).foregroundStyle(.white)
+                            Text("额度").font(.system(size: 13.5, weight: .bold)).foregroundStyle(DaozaiColors.purple)
+                        }
+                        Spacer()
+                        Text("12月25日 周五  10:30")
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .foregroundStyle(palette.secondaryText)
+                        Spacer()
+                        Image(systemName: "gearshape").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                    }
+                    .padding(.horizontal, 26)
+                    .padding(.top, 10)
+
+                    VStack(spacing: 8) {
+                        HStack(spacing: 6) {
+                            previewAccountChip("GLM Coding", icon: "sparkles", selected: true, pinned: true, color: DaozaiColors.purple)
+                            previewAccountChip("DeepSeek", icon: "creditcard.fill", selected: false, pinned: false, color: DaozaiColors.blue)
+                            previewAccountChip("Codex CLI", icon: "terminal.fill", selected: false, pinned: false, color: DaozaiColors.mint)
+                            Spacer()
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(palette.secondaryText)
+                                .frame(width: 22, height: 22)
+                                .background(Circle().fill(palette.buttonBackground))
+                        }
+
+                        HStack(spacing: 10) {
+                            VStack(spacing: 6) {
+                                ZStack {
+                                    Circle().stroke(palette.trackBackground, lineWidth: 5)
+                                    Circle()
+                                        .trim(from: 0, to: 0.78)
+                                        .stroke(DaozaiColors.purple, style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                                        .rotationEffect(.degrees(-90))
+                                    VStack(spacing: 0) {
+                                        Text("78%")
+                                            .font(.system(size: 16, weight: .bold, design: .rounded))
+                                            .foregroundStyle(.white)
+                                        Text("剩余")
+                                            .font(.system(size: 8.5))
+                                            .foregroundStyle(palette.secondaryText)
+                                    }
+                                }
+                                .frame(width: 64, height: 64)
+                                Text("5 小时窗口")
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundStyle(palette.secondaryText)
+                            }
+                            .frame(width: 118, height: 112)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.cardBackground))
+
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text("智谱 GLM Coding Plan")
+                                        .font(.system(size: 11.5, weight: .semibold))
+                                        .foregroundStyle(.white)
+                                    Spacer()
+                                    Text("2h 14m 重置")
+                                        .font(.system(size: 9.5, design: .rounded))
+                                        .foregroundStyle(DaozaiColors.cyan)
+                                }
+
+                                previewQuotaBar(label: "Token 窗口", valueText: "剩余 78%", progress: 0.78, color: DaozaiColors.purple, palette: palette)
+                                previewQuotaBar(label: "工具调用配额", valueText: "1,840 / 2,000", progress: 0.92, color: DaozaiColors.mint, palette: palette)
+                                previewQuotaBar(label: "DeepSeek 余额", valueText: "¥ 64.20", progress: 0.64, color: DaozaiColors.blue, palette: palette)
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity, minHeight: 112, maxHeight: 112, alignment: .topLeading)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.cardBackground))
+                        }
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.bottom, 12)
+                }
+            }
+            .frame(width: 520, height: height)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func previewAccountChip(_ label: String, icon: String, selected: Bool, pinned: Bool, color: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(selected ? .white : color)
+            Text(label)
+                .font(.system(size: 10, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? .white : Color.white.opacity(0.8))
+            if pinned {
+                Image(systemName: "pin.fill")
+                    .font(.system(size: 7.5))
+                    .foregroundStyle(Color.white.opacity(0.9))
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3.5)
+        .background(Capsule().fill(selected ? DaozaiColors.purple.opacity(0.9) : Color.white.opacity(0.10)))
+    }
+
+    private func previewQuotaBar(label: String, valueText: String, progress: CGFloat, color: Color, palette: SkinPalette) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(label).font(.system(size: 9.5)).foregroundStyle(palette.secondaryText)
+                Spacer()
+                Text(valueText).font(.system(size: 9.5, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+            }
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(palette.trackBackground)
+                    Capsule().fill(color).frame(width: max(4, geo.size.width * progress))
+                }
+            }
+            .frame(height: 4.5)
+        }
+    }
+
+    /// Static non-scrolling IMAP Mail & OTP preview for crisp ImageRenderer output.
+    private func mailPreviewTile(height: CGFloat) -> some View {
+        let palette = SkinPalette(skin: .classicBlack)
+        let shape = AnyIslandShape(form: .notch, isExpanded: true, isMinimal: false)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("IMAP 邮箱 & 多语言验证码秒复制（原生 Network TLS）")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.86))
+
+            ZStack {
+                Color.black
+                    .clipShape(shape)
+                    .overlay(shape.stroke(Color.white.opacity(0.10), lineWidth: 1))
+                    .shadow(color: .black.opacity(0.5), radius: 16, x: 0, y: 8)
+
+                VStack(spacing: 8) {
+                    HStack {
+                        HStack(spacing: 1) {
+                            Text("邮件").font(.system(size: 13.5, weight: .bold)).foregroundStyle(.white)
+                            Text("收件").font(.system(size: 13.5, weight: .bold)).foregroundStyle(DaozaiColors.blue)
+                        }
+                        Spacer()
+                        Text("12月25日 周五  10:30")
+                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                            .foregroundStyle(palette.secondaryText)
+                        Spacer()
+                        Image(systemName: "gearshape").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                    }
+                    .padding(.horizontal, 26)
+                    .padding(.top, 10)
+
+                    VStack(spacing: 6) {
+                        HStack(spacing: 6) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "magnifyingglass").font(.system(size: 9.5)).foregroundStyle(palette.dimText)
+                                Text("搜索发件人、主题或验证码…").font(.system(size: 10)).foregroundStyle(palette.dimText)
+                                Spacer()
+                            }
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(palette.cardBackground))
+
+                            Text("仅验证码")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Capsule().fill(DaozaiColors.green.opacity(0.85)))
+                        }
+
+                        previewMailRow(
+                            sender: "GitHub",
+                            subject: "[GitHub] Sudo verification code",
+                            time: "刚刚",
+                            code: "482916",
+                            unread: true,
+                            palette: palette
+                        )
+                        previewMailRow(
+                            sender: "Apple",
+                            subject: "您的 Apple 账户登录验证码",
+                            time: "3分钟前",
+                            code: "903417",
+                            unread: true,
+                            palette: palette
+                        )
+                        previewMailRow(
+                            sender: "iCloud 日历",
+                            subject: "邀请：v0.6.0 发布复盘与多端验收",
+                            time: "09:40",
+                            code: nil,
+                            unread: false,
+                            palette: palette
+                        )
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.bottom, 12)
+                }
+            }
+            .frame(width: 520, height: height)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func previewMailRow(sender: String, subject: String, time: String, code: String?, unread: Bool, palette: SkinPalette) -> some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(unread ? DaozaiColors.blue : Color.clear)
+                .frame(width: 6, height: 6)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(sender)
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Text(time)
+                        .font(.system(size: 9, design: .rounded))
+                        .foregroundStyle(palette.dimText)
+                }
+                Text(subject)
+                    .font(.system(size: 10))
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            if let code {
+                HStack(spacing: 4) {
+                    Text(code)
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(.white)
+                    Image(systemName: "doc.on.doc.fill")
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(DaozaiColors.green.opacity(0.88)))
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(palette.cardBackground))
     }
 
     /// Static non-scrolling Calendar preview so SwiftUI ImageRenderer renders the event timeline rows crisply.

@@ -9,10 +9,21 @@ public struct SettingsView: View {
     @State private var cityDraft: String = ""
     @State private var loginItemEnabled: Bool = LoginItemService.isEnabled
     @State private var draggingPage: IslandPage? = nil
+    @State private var candidateApps: [WindowOcclusionService.RunningAppCandidate] = []
+
+    // QWeather drafts
+    @State private var qweatherHostDraft: String = ""
+    @State private var qweatherKeyDraft: String = ""
+    @State private var qweatherStatusText: String? = nil
+    @State private var qweatherStatusIsError: Bool = false
+    @State private var qweatherTesting: Bool = false
+    @State private var qweatherUsage: Int = WeatherService.qweatherMonthlyUsage()
 
     public enum SettingsTab: String, CaseIterable, Identifiable {
-        case appearance = "外观与位置"
+        case appearance = "停靠与外观"
         case pages = "页面与常驻"
+        case aiQuota = "AI 额度"
+        case mail = "邮箱与验证码"
         case daily = "专注与健康"
         case weatherMusic = "天气与歌词"
         case diagnostics = "权限与体检"
@@ -24,6 +35,8 @@ public struct SettingsView: View {
             switch self {
             case .appearance: return "paintbrush.fill"
             case .pages: return "square.grid.2x2.fill"
+            case .aiQuota: return "sparkles"
+            case .mail: return "envelope.fill"
             case .daily: return "heart.circle.fill"
             case .weatherMusic: return "cloud.sun.fill"
             case .diagnostics: return "checkmark.shield.fill"
@@ -32,9 +45,11 @@ public struct SettingsView: View {
         }
     }
 
-    public init(vm: DaozaiViewModel) {
+    public init(vm: DaozaiViewModel, initialTab: SettingsTab = .appearance) {
         self.vm = vm
+        _selectedTab = State(initialValue: initialTab)
         _cityDraft = State(initialValue: vm.settings.weatherCity)
+        _qweatherHostDraft = State(initialValue: vm.settings.qweatherHost)
     }
 
     public var body: some View {
@@ -120,6 +135,10 @@ public struct SettingsView: View {
                         appearanceSection
                     case .pages:
                         pagesSection
+                    case .aiQuota:
+                        AIQuotaSettingsSection(vm: vm, store: vm.aiQuotaStore)
+                    case .mail:
+                        MailSettingsSection(vm: vm, store: vm.mailStore)
                     case .daily:
                         dailySection
                     case .weatherMusic:
@@ -135,7 +154,11 @@ public struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 620, height: 460)
+        .frame(width: 680, height: 520)
+        .onAppear {
+            candidateApps = WindowOcclusionService.runningCandidateApps()
+            qweatherUsage = WeatherService.qweatherMonthlyUsage()
+        }
     }
 
     // MARK: - Appearance
@@ -193,6 +216,18 @@ public struct SettingsView: View {
             }
 
             HStack {
+                Text("停靠边缘")
+                Spacer()
+                Picker("", selection: $vm.settings.dockEdge) {
+                    ForEach(IslandDockEdge.allCases) { edge in
+                        Text(edge.displayName).tag(edge)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 260)
+            }
+
+            HStack {
                 Text("显示屏幕")
                 Spacer()
                 Picker("", selection: $vm.settings.displayName) {
@@ -216,19 +251,130 @@ public struct SettingsView: View {
                 Slider(value: $vm.settings.scale, in: 0.8...1.4, step: 0.05)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
-                    Text("水平位置偏移")
-                    Spacer()
-                    Text("\(Int(round(vm.settings.horizontalOffset))) pt")
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                    if abs(vm.settings.horizontalOffset) > 1 {
-                        Button("居中") { vm.settings.horizontalOffset = 0 }
-                            .controlSize(.mini)
+            if vm.settings.dockEdge == .top {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("水平位置偏移")
+                        Spacer()
+                        Text("\(Int(round(vm.settings.horizontalOffset))) pt")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                        if abs(vm.settings.horizontalOffset) > 1 {
+                            Button("居中") { vm.settings.horizontalOffset = 0 }
+                                .controlSize(.mini)
+                        }
                     }
+                    Slider(value: $vm.settings.horizontalOffset, in: -400...400, step: 10)
                 }
-                Slider(value: $vm.settings.horizontalOffset, in: -400...400, step: 10)
+            } else {
+                Text("左右侧边停靠时将自动垂直居中于屏幕工作区，水平偏移不适用。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            GroupBox("刘海翼位、避让与手势交互") {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("收起翼位对齐")
+                        Spacer()
+                        Picker("", selection: $vm.settings.collapsedWingAlign) {
+                            ForEach(CollapsedWingAlign.allCases) { align in
+                                Text(align.displayName).tag(align)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 190)
+                    }
+
+                    HStack {
+                        Toggle("自定义收起翼位高度", isOn: Binding(
+                            get: { vm.settings.collapsedWingHeight > 0 },
+                            set: { custom in
+                                vm.settings.collapsedWingHeight = custom ? 34 : 0
+                            }
+                        ))
+                        Spacer()
+                        if vm.settings.collapsedWingHeight > 0 {
+                            Text("\(Int(round(vm.settings.collapsedWingHeight))) pt")
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("自动")
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if vm.settings.collapsedWingHeight > 0 {
+                        Slider(value: $vm.settings.collapsedWingHeight, in: 28...40, step: 1)
+                    }
+
+                    Divider()
+
+                    Toggle("窗口遮挡自动避让（被前景窗口遮挡时缩为极简条）", isOn: $vm.settings.autoAvoidOccludingApps)
+                    if vm.settings.autoAvoidOccludingApps {
+                        Toggle("避让主流浏览器（Safari / Chrome / Arc / Edge / Firefox 等）", isOn: $vm.settings.avoidBrowsers)
+
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text("额外避让应用（当前运行中）")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Button("刷新列表") {
+                                    candidateApps = WindowOcclusionService.runningCandidateApps()
+                                }
+                                .controlSize(.mini)
+                            }
+
+                            if candidateApps.isEmpty {
+                                Text("未检测到可避让的普通窗口应用")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 6)], alignment: .leading, spacing: 6) {
+                                    ForEach(candidateApps) { app in
+                                        let isSelected = vm.settings.avoidAppBundleIDs.contains {
+                                            $0.caseInsensitiveCompare(app.bundleID) == .orderedSame
+                                        }
+                                        Toggle(isOn: Binding(
+                                            get: { isSelected },
+                                            set: { checked in
+                                                if checked {
+                                                    if !isSelected {
+                                                        vm.settings.avoidAppBundleIDs.append(app.bundleID)
+                                                    }
+                                                } else {
+                                                    vm.settings.avoidAppBundleIDs.removeAll {
+                                                        $0.caseInsensitiveCompare(app.bundleID) == .orderedSame
+                                                    }
+                                                }
+                                            }
+                                        )) {
+                                            HStack(spacing: 4) {
+                                                Text(app.name)
+                                                    .font(.system(size: 11))
+                                                    .lineLimit(1)
+                                                if app.isBrowser {
+                                                    Text("浏览器")
+                                                        .font(.system(size: 9))
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                            }
+                                        }
+                                        .toggleStyle(.checkbox)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.leading, 8)
+                    }
+
+                    Divider()
+
+                    Toggle("OLED 防烧屏像素偏移（收起静止时每 45 秒微移 ±3 pt）", isOn: $vm.settings.oledPixelShiftEnabled)
+                    Toggle("触控板双指滑动手势（横滑翻页 / 竖滑展开收起）", isOn: $vm.settings.trackpadSwipeEnabled)
+                    Toggle("拖入置物架后保持展开（自动钉住面板）", isOn: $vm.settings.keepOpenOnShelfDrop)
+                }
+                .padding(6)
             }
 
             Toggle("展开卡片固定统一尺寸（464 × 232，切页零跳动）", isOn: $vm.settings.uniformExpandedSize)
@@ -317,6 +463,8 @@ public struct SettingsView: View {
                     Toggle("24 小时制时钟", isOn: $vm.settings.use24HourClock)
                     Toggle("常驻显示农历日期", isOn: $vm.settings.showResidentLunar)
                     Toggle("常驻显示当前天气", isOn: $vm.settings.showResidentWeather)
+                    Toggle("常驻显示 AI 额度摘要", isOn: $vm.settings.showResidentAIQuota)
+                    Toggle("常驻显示未读邮件角标", isOn: $vm.settings.showResidentMailBadge)
                     Toggle("常驻显示 CPU 占用", isOn: $vm.settings.showResidentPerformance)
                     Toggle("常驻显示蓝牙外设电量（收起态）", isOn: $vm.settings.showResidentBluetooth)
                     Toggle("播放音乐时显示岛上单行歌词", isOn: $vm.settings.showIslandLyrics)
@@ -507,8 +655,78 @@ public struct SettingsView: View {
             Text("天气与歌词")
                 .font(.title3.bold())
 
-            GroupBox("当地天气（Open-Meteo）") {
-                VStack(alignment: .leading, spacing: 8) {
+            GroupBox("天气数据源与城市") {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("天气数据源")
+                        Spacer()
+                        Picker("", selection: $vm.settings.weatherProvider) {
+                            ForEach(WeatherProviderKind.allCases) { kind in
+                                Text(kind.displayName).tag(kind)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 220)
+                    }
+
+                    if vm.settings.weatherProvider == .qweather {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("和风天气 QWeather 专属配置（Key 安全存储在系统钥匙串）")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            HStack {
+                                Text("专属 Host")
+                                    .frame(width: 72, alignment: .leading)
+                                TextField("例如 abcdef.qweatherapi.com", text: $qweatherHostDraft)
+                                    .textFieldStyle(.roundedBorder)
+                                    .onSubmit { saveQWeatherHost() }
+                                Button("保存域名") { saveQWeatherHost() }
+                                    .controlSize(.small)
+                            }
+
+                            HStack {
+                                Text("API Key")
+                                    .frame(width: 72, alignment: .leading)
+                                SecureField(vm.settings.qweatherKeySlot.isEmpty ? "输入和风天气 Key" : "已安全保存在钥匙串（留空则沿用）", text: $qweatherKeyDraft)
+                                    .textFieldStyle(.roundedBorder)
+                                Button("保存 Key") { saveQWeatherKey() }
+                                    .controlSize(.small)
+                                    .disabled(qweatherKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            }
+
+                            HStack(spacing: 10) {
+                                Button {
+                                    testQWeather()
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        if qweatherTesting {
+                                            ProgressView().controlSize(.mini)
+                                        }
+                                        Text("测试和风连接")
+                                    }
+                                }
+                                .disabled(qweatherTesting)
+
+                                Text("本月已用：\(qweatherUsage) / \(QWeatherBudgetTracker.monthlyLimit)")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(qweatherUsage >= QWeatherBudgetTracker.monthlyLimit ? DaozaiColors.red : .secondary)
+
+                                Spacer()
+                            }
+
+                            if let status = qweatherStatusText {
+                                Text(status)
+                                    .font(.caption)
+                                    .foregroundStyle(qweatherStatusIsError ? DaozaiColors.orange : DaozaiColors.green)
+                            }
+                        }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
+                    }
+
+                    Divider()
+
                     HStack {
                         TextField("输入城市名（中英文均可，留空则自动定位）", text: $cityDraft)
                             .textFieldStyle(.roundedBorder)
@@ -777,6 +995,621 @@ public struct SettingsView: View {
             vm.selectWeatherCity("")
         } else {
             vm.addAndSelectWeatherCity(trimmed)
+        }
+    }
+
+    private func saveQWeatherHost() {
+        switch QWeatherHostValidator.normalizeHost(qweatherHostDraft) {
+        case .success(let normalized):
+            qweatherHostDraft = normalized
+            vm.settings.qweatherHost = normalized
+            qweatherStatusText = "已保存专属域名：\(normalized)"
+            qweatherStatusIsError = false
+            vm.refreshWeather()
+        case .failure(let err):
+            qweatherStatusText = err.localizedDescription
+            qweatherStatusIsError = true
+        }
+    }
+
+    private func saveQWeatherKey() {
+        do {
+            let slot = try WeatherService.saveQWeatherAPIKey(qweatherKeyDraft, existingSlot: vm.settings.qweatherKeySlot)
+            vm.settings.qweatherKeySlot = slot
+            qweatherKeyDraft = ""
+            qweatherStatusText = "和风 API Key 已安全存入钥匙串"
+            qweatherStatusIsError = false
+            if !qweatherHostDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                saveQWeatherHost()
+            }
+        } catch {
+            qweatherStatusText = error.localizedDescription
+            qweatherStatusIsError = true
+        }
+    }
+
+    private func testQWeather() {
+        let hostRaw = qweatherHostDraft.isEmpty ? vm.settings.qweatherHost : qweatherHostDraft
+        let keyFromDraft = qweatherKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveKey: String
+        if !keyFromDraft.isEmpty {
+            effectiveKey = keyFromDraft
+        } else if !vm.settings.qweatherKeySlot.isEmpty,
+                  let saved = KeychainSecretVault.shared.load(service: KeychainService.qweather, account: vm.settings.qweatherKeySlot) {
+            effectiveKey = saved
+        } else {
+            qweatherStatusText = "请先填写和风天气 API Key"
+            qweatherStatusIsError = true
+            return
+        }
+
+        qweatherTesting = true
+        qweatherStatusText = nil
+        Task {
+            let result = await WeatherService().testQWeatherConnection(host: hostRaw, apiKey: effectiveKey)
+            qweatherTesting = false
+            qweatherUsage = WeatherService.qweatherMonthlyUsage()
+            switch result {
+            case .success(let msg):
+                qweatherStatusText = msg
+                qweatherStatusIsError = false
+            case .failure(let err):
+                qweatherStatusText = err.localizedDescription
+                qweatherStatusIsError = true
+            }
+        }
+    }
+}
+
+// MARK: - AI Quota Settings Section
+
+private struct AIQuotaSettingsSection: View {
+    @ObservedObject var vm: DaozaiViewModel
+    @ObservedObject var store: AIQuotaStore
+
+    @State private var selectedProvider: AIQuotaProvider = .deepseek
+    @State private var aliasDraft: String = ""
+    @State private var regionDraft: String = "cn"
+    @State private var relayURLDraft: String = ""
+    @State private var autoDetectRelay: Bool = true
+    @State private var userIDDraft: String = ""
+    @State private var apiKeyDraft: String = ""
+    @State private var isSubmitting: Bool = false
+    @State private var statusMessage: String? = nil
+    @State private var statusIsError: Bool = false
+
+    private var apiKeyProviders: [AIQuotaProvider] {
+        AIQuotaProvider.allCases.filter(\.isAPIKeyProvider)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("AI 额度监控")
+                .font(.title3.bold())
+
+            GroupBox("显示与刷新") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("在收起状态常驻显示主账号额度摘要", isOn: $vm.settings.showResidentAIQuota)
+
+                    HStack {
+                        Text("自动刷新间隔")
+                        Spacer()
+                        Picker("", selection: $vm.settings.aiQuotaRefreshMinutes) {
+                            Text("1 分钟").tag(1)
+                            Text("3 分钟").tag(3)
+                            Text("5 分钟").tag(5)
+                            Text("10 分钟").tag(10)
+                            Text("15 分钟").tag(15)
+                            Text("30 分钟").tag(30)
+                            Text("60 分钟").tag(60)
+                        }
+                        .frame(width: 140)
+                    }
+                }
+                .padding(6)
+            }
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Button("扫描本机 CLI") {
+                            let added = store.discoverLocalCLIs()
+                            statusMessage = added > 0
+                                ? "已发现并添加 \(added) 个本机 CLI 账号"
+                                : "未发现新的本机 CLI 登录凭据（支持 Codex / Kimi / Kiro / Claude Code）"
+                            statusIsError = false
+                        }
+                        Button("全部刷新") {
+                            store.refreshAll()
+                        }
+                        .disabled(store.isRefreshing || store.accounts.isEmpty)
+
+                        if store.isRefreshing {
+                            ProgressView().controlSize(.small)
+                        }
+                        Spacer()
+                    }
+
+                    Text("Claude Code 采用纯本地只读模式读取 ~/.claude/daozai-usage.json（不发起网络请求）。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    if store.accounts.isEmpty {
+                        Text("暂无已配置账号，可点击上方「扫描本机 CLI」或在下方添加 API Key / 中转站。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 6)
+                    } else {
+                        Divider()
+                        ForEach(store.accounts) { account in
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(account.alias)
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                        Text(account.provider.displayName)
+                                            .font(.system(size: 10, weight: .medium))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1.5)
+                                            .background(Capsule().fill(Color.secondary.opacity(0.14)))
+                                        if account.pinned {
+                                            Text("常驻")
+                                                .font(.system(size: 9.5, weight: .bold))
+                                                .foregroundStyle(DaozaiColors.yellow)
+                                        }
+                                    }
+                                    Text(accountSubtitle(account))
+                                        .font(.caption)
+                                        .foregroundStyle(store.errors[account.id] != nil ? DaozaiColors.orange : .secondary)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+
+                                Button {
+                                    store.togglePinned(id: account.id)
+                                } label: {
+                                    Image(systemName: account.pinned ? "pin.fill" : "pin")
+                                        .foregroundStyle(account.pinned ? DaozaiColors.yellow : .secondary)
+                                }
+                                .buttonStyle(.borderless)
+                                .help("固定到收起状态摘要")
+
+                                Button {
+                                    store.refresh(accountID: account.id)
+                                } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                }
+                                .buttonStyle(.borderless)
+                                .help("刷新")
+
+                                Toggle("", isOn: Binding(
+                                    get: { account.enabled },
+                                    set: { _ in store.toggleEnabled(id: account.id) }
+                                ))
+                                .labelsHidden()
+
+                                Button(role: .destructive) {
+                                    store.removeAccount(id: account.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .foregroundStyle(DaozaiColors.redTop)
+                                }
+                                .buttonStyle(.borderless)
+                                .help("移除账号")
+                            }
+                            .padding(.vertical, 3)
+                        }
+                    }
+                }
+                .padding(6)
+            } label: {
+                Text("已配置账号（\(store.accounts.count)）")
+            }
+
+            GroupBox("添加 API Key / 中转站账号（密钥仅存系统钥匙串）") {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Text("服务类型")
+                            .frame(width: 72, alignment: .leading)
+                        Picker("", selection: $selectedProvider) {
+                            ForEach(apiKeyProviders) { provider in
+                                Text(provider.displayName).tag(provider)
+                            }
+                        }
+                        .frame(width: 200)
+                        Spacer()
+                    }
+
+                    HStack {
+                        Text("备注别名")
+                            .frame(width: 72, alignment: .leading)
+                        TextField("可选（留空自动命名）", text: $aliasDraft)
+                            .textFieldStyle(.roundedBorder)
+                    }
+
+                    if selectedProvider.supportsRegion {
+                        HStack {
+                            Text("服务区域")
+                                .frame(width: 72, alignment: .leading)
+                            Picker("", selection: $regionDraft) {
+                                Text("中国区 (cn)").tag("cn")
+                                Text("国际区 (global)").tag("global")
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 220)
+                            Spacer()
+                        }
+                    }
+
+                    if selectedProvider.isRelayProvider {
+                        HStack {
+                            Text("站点地址")
+                                .frame(width: 72, alignment: .leading)
+                            TextField("https://example.com（仅支持 HTTPS）", text: $relayURLDraft)
+                                .textFieldStyle(.roundedBorder)
+                        }
+
+                        Toggle("自动探测中转协议类型（最多 5 次 / 15 秒）", isOn: $autoDetectRelay)
+
+                        if selectedProvider == .newApi && !autoDetectRelay {
+                            HStack {
+                                Text("用户 ID")
+                                    .frame(width: 72, alignment: .leading)
+                                TextField("可选：NewAPI User-Token 模式数字 ID", text: $userIDDraft)
+                                    .textFieldStyle(.roundedBorder)
+                            }
+                        }
+                    }
+
+                    HStack {
+                        Text("API Key")
+                            .frame(width: 72, alignment: .leading)
+                        SecureField("输入密钥或 Access Token", text: $apiKeyDraft)
+                            .textFieldStyle(.roundedBorder)
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            submitAccount()
+                        } label: {
+                            HStack(spacing: 5) {
+                                if isSubmitting {
+                                    ProgressView().controlSize(.mini)
+                                }
+                                Text("验证并添加")
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isSubmitting || apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                        if let statusMessage {
+                            Text(statusMessage)
+                                .font(.caption)
+                                .foregroundStyle(statusIsError ? DaozaiColors.orange : DaozaiColors.green)
+                                .lineLimit(2)
+                        }
+                    }
+                }
+                .padding(6)
+            }
+        }
+    }
+
+    private func accountSubtitle(_ account: AIQuotaAccount) -> String {
+        if let err = store.errors[account.id] {
+            return err
+        }
+        if let snap = store.snapshots[account.id], let summary = snap.compactSummary() {
+            return "\(account.source) · \(summary)"
+        }
+        return account.source
+    }
+
+    private func submitAccount() {
+        let sourceValue: String
+        if selectedProvider.supportsRegion {
+            sourceValue = regionDraft
+        } else if selectedProvider.isRelayProvider {
+            sourceValue = relayURLDraft
+        } else {
+            sourceValue = ""
+        }
+
+        let useProbe = selectedProvider.isRelayProvider && autoDetectRelay
+        let uid = (selectedProvider == .newApi && !autoDetectRelay) ? userIDDraft : nil
+
+        isSubmitting = true
+        statusMessage = nil
+
+        Task {
+            let result = await store.connectAndAddAPIKeyAccount(
+                provider: selectedProvider,
+                alias: aliasDraft,
+                source: sourceValue,
+                apiKey: apiKeyDraft,
+                userID: uid,
+                autoDetectRelay: useProbe
+            )
+            isSubmitting = false
+            switch result {
+            case .success(let added):
+                aliasDraft = ""
+                apiKeyDraft = ""
+                userIDDraft = ""
+                if selectedProvider.isRelayProvider {
+                    relayURLDraft = ""
+                }
+                statusMessage = "已成功连接并添加「\(added.alias)」"
+                statusIsError = false
+            case .failure(let err):
+                statusMessage = err.message
+                statusIsError = true
+            }
+        }
+    }
+}
+
+// MARK: - IMAP Mail & OTP Settings Section
+
+private struct MailSettingsSection: View {
+    @ObservedObject var vm: DaozaiViewModel
+    @ObservedObject var store: MailStore
+
+    @State private var selectedProvider: MailProvider = .qq
+    @State private var emailDraft: String = ""
+    @State private var passwordDraft: String = ""
+    @State private var customHostDraft: String = ""
+    @State private var customPortDraft: Int = 993
+    @State private var customUsernameDraft: String = ""
+    @State private var isTesting: Bool = false
+    @State private var statusMessage: String? = nil
+    @State private var statusIsError: Bool = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("邮箱与验证码识别")
+                .font(.title3.bold())
+
+            GroupBox("同步与验证码策略") {
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("在收起状态常驻显示未读邮件角标", isOn: $vm.settings.showResidentMailBadge)
+
+                    HStack {
+                        Text("后台轮询间隔")
+                        Spacer()
+                        Picker("", selection: $vm.settings.mailPollSeconds) {
+                            Text("60 秒").tag(60)
+                            Text("120 秒").tag(120)
+                            Text("300 秒").tag(300)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 210)
+                    }
+
+                    Toggle("识别到新验证码时自动复制到剪贴板", isOn: $vm.settings.mailAutoCopyCode)
+                    Toggle("识别到新验证码时发送系统通知", isOn: $vm.settings.mailNotifyNewCode)
+                    Toggle("自动隐藏 15 分钟前的过期验证码", isOn: $vm.settings.mailHideExpiredCodes)
+                }
+                .padding(6)
+            }
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Button("立即同步全部") {
+                            store.syncAll()
+                        }
+                        .disabled(store.isSyncing || store.accounts.isEmpty)
+
+                        if store.isSyncing {
+                            ProgressView().controlSize(.small)
+                        }
+                        Spacer()
+                        Text("未读：\(store.unreadCount) 封")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if store.accounts.isEmpty {
+                        Text("暂无已连接邮箱，可在下方添加 IMAP 邮箱账号（邮件正文仅在内存缓存，绝不落盘）。")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 6)
+                    } else {
+                        Divider()
+                        ForEach(store.accounts) { account in
+                            HStack(spacing: 8) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(account.email)
+                                            .font(.system(size: 12.5, weight: .semibold))
+                                        Text(account.provider.displayName)
+                                            .font(.system(size: 10, weight: .medium))
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 1.5)
+                                            .background(Capsule().fill(Color.secondary.opacity(0.14)))
+                                    }
+                                    Text(store.statuses[account.id.uuidString] ?? "等待同步")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+
+                                Spacer()
+
+                                Toggle("", isOn: Binding(
+                                    get: { account.enabled },
+                                    set: { _ in store.toggleAccountEnabled(id: account.id) }
+                                ))
+                                .labelsHidden()
+
+                                Button(role: .destructive) {
+                                    store.removeAccount(id: account.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .foregroundStyle(DaozaiColors.redTop)
+                                }
+                                .buttonStyle(.borderless)
+                                .help("移除邮箱账号")
+                            }
+                            .padding(.vertical, 3)
+                        }
+                    }
+                }
+                .padding(6)
+            } label: {
+                Text("已连接邮箱（\(store.accounts.count)）")
+            }
+
+            GroupBox("添加 IMAP over TLS 邮箱账号（授权码仅存系统钥匙串）") {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Text("邮箱类型")
+                            .frame(width: 72, alignment: .leading)
+                        Picker("", selection: $selectedProvider) {
+                            ForEach(MailProvider.allCases) { provider in
+                                Text(provider.displayName).tag(provider)
+                            }
+                        }
+                        .frame(width: 240)
+                        Spacer()
+                        if let setupURLString = selectedProvider.setupURL,
+                           let setupURL = URL(string: setupURLString) {
+                            Button("前往获取授权码") {
+                                NSWorkspace.shared.open(setupURL)
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+
+                    if selectedProvider == .microsoft {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(DaozaiColors.orange)
+                            Text(MailError.microsoftUnsupportedMessage)
+                                .font(.caption)
+                                .foregroundStyle(DaozaiColors.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(DaozaiColors.orange.opacity(0.12)))
+                    } else {
+                        Text(selectedProvider.setupHint)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    HStack {
+                        Text("邮箱地址")
+                            .frame(width: 72, alignment: .leading)
+                        TextField("name@example.com", text: $emailDraft)
+                            .textFieldStyle(.roundedBorder)
+                    }
+
+                    if selectedProvider == .custom {
+                        HStack {
+                            Text("IMAP 主机")
+                                .frame(width: 72, alignment: .leading)
+                            TextField("imap.example.com", text: $customHostDraft)
+                                .textFieldStyle(.roundedBorder)
+                            Text("TLS 端口")
+                            TextField("993", value: $customPortDraft, format: .number)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 72)
+                        }
+
+                        HStack {
+                            Text("登录账号")
+                                .frame(width: 72, alignment: .leading)
+                            TextField("可选（默认与邮箱地址相同）", text: $customUsernameDraft)
+                                .textFieldStyle(.roundedBorder)
+                        }
+                    }
+
+                    HStack {
+                        Text("授权码")
+                            .frame(width: 72, alignment: .leading)
+                        SecureField("IMAP 客户端授权码 / 应用专用密码", text: $passwordDraft)
+                            .textFieldStyle(.roundedBorder)
+                    }
+
+                    HStack(spacing: 10) {
+                        Button {
+                            testIMAPConnection()
+                        } label: {
+                            HStack(spacing: 4) {
+                                if isTesting {
+                                    ProgressView().controlSize(.mini)
+                                }
+                                Text("测试连接")
+                            }
+                        }
+                        .disabled(isTesting || selectedProvider == .microsoft)
+
+                        Button("保存并同步") {
+                            saveIMAPAccount()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(isTesting || selectedProvider == .microsoft)
+
+                        if let statusMessage {
+                            Text(statusMessage)
+                                .font(.caption)
+                                .foregroundStyle(statusIsError ? DaozaiColors.orange : DaozaiColors.green)
+                                .lineLimit(2)
+                        }
+                    }
+                }
+                .padding(6)
+            }
+        }
+    }
+
+    private func draftAccount() -> MailAccount {
+        MailAccount(
+            email: emailDraft.trimmingCharacters(in: .whitespacesAndNewlines),
+            provider: selectedProvider,
+            customHost: customHostDraft.trimmingCharacters(in: .whitespacesAndNewlines),
+            customPort: customPortDraft,
+            customUsername: customUsernameDraft.trimmingCharacters(in: .whitespacesAndNewlines),
+            enabled: true
+        )
+    }
+
+    private func testIMAPConnection() {
+        let acct = draftAccount()
+        isTesting = true
+        statusMessage = nil
+        Task {
+            let result = await store.testConnection(acct, password: passwordDraft)
+            isTesting = false
+            switch result {
+            case .success(let msg):
+                statusMessage = msg
+                statusIsError = false
+            case .failure(let err):
+                statusMessage = err.localizedDescription
+                statusIsError = true
+            }
+        }
+    }
+
+    private func saveIMAPAccount() {
+        let acct = draftAccount()
+        do {
+            try store.addAccount(acct, password: passwordDraft)
+            emailDraft = ""
+            passwordDraft = ""
+            customHostDraft = ""
+            customPortDraft = 993
+            customUsernameDraft = ""
+            statusMessage = "已保存「\(acct.email)」并开始同步"
+            statusIsError = false
+        } catch {
+            statusMessage = error.localizedDescription
+            statusIsError = true
         }
     }
 }
