@@ -73,7 +73,7 @@ public final class IslandWindowController: NSObject {
     private var swipeStateMachine = TrackpadSwipeStateMachine()
     private var oledShiftOriginDate: Date = Date()
     private var currentPixelShift: CGPoint = .zero
-    private var lastDragPasteboardChangeCount: Int = NSPasteboard(name: .drag).changeCount
+    private var fileDragTracker = FileDragSessionTracker(initialChangeCount: NSPasteboard(name: .drag).changeCount)
     private var didAutoExpandForDrag: Bool = false
     private var didDropInCurrentDrag: Bool = false
     private var dragStartShelfCount: Int = 0
@@ -262,7 +262,8 @@ public final class IslandWindowController: NSObject {
     private func wireContainerDragHandlers() {
         containerView.onDragEntered = { [weak self] sender in
             guard let self else { return [] }
-            guard Self.draggingInfoHasFileURLs(sender) else { return [] }
+            guard sender.draggingSource == nil, Self.draggingInfoHasFileURLs(sender) else { return [] }
+            self.fileDragTracker.markExternalDragEntered(dragChangeCount: NSPasteboard(name: .drag).changeCount)
             self.ensurePointerTimerRunning()
             self.handleFileDragEntered(fromPasteboard: sender.draggingPasteboard)
             return .copy
@@ -270,7 +271,8 @@ public final class IslandWindowController: NSObject {
 
         containerView.onDragUpdated = { [weak self] sender in
             guard let self else { return [] }
-            guard Self.draggingInfoHasFileURLs(sender) else { return [] }
+            guard sender.draggingSource == nil, Self.draggingInfoHasFileURLs(sender) else { return [] }
+            self.fileDragTracker.markExternalDragEntered(dragChangeCount: NSPasteboard(name: .drag).changeCount)
             self.ensurePointerTimerRunning()
             return .copy
         }
@@ -304,6 +306,7 @@ public final class IslandWindowController: NSObject {
 
         containerView.onPerformDrop = { [weak self] sender in
             guard let self else { return false }
+            guard sender.draggingSource == nil else { return false }
             let urls = (sender.draggingPasteboard.readObjects(
                 forClasses: [NSURL.self],
                 options: [.urlReadingFileURLsOnly: true]
@@ -312,6 +315,7 @@ public final class IslandWindowController: NSObject {
             self.didDropInCurrentDrag = true
             self.didAutoExpandForDrag = false
             self.setDragTargeted(false)
+            self.fileDragTracker.markMouseUp(dragChangeCount: NSPasteboard(name: .drag).changeCount)
             self.viewModel.addShelfFiles(urls)
             self.viewModel.selectPage(.shelf)
             self.viewModel.shelfSubTab = 0
@@ -321,6 +325,22 @@ public final class IslandWindowController: NSObject {
             }
             return true
         }
+    }
+
+    private func evaluateExternalFileDrag(isMouseDown: Bool) -> Bool {
+        let dragPB = NSPasteboard(name: .drag)
+        let currentChangeCount = dragPB.changeCount
+        let hasFileURLs: Bool
+        if isMouseDown && currentChangeCount != fileDragTracker.lastObservedChangeCount {
+            hasFileURLs = Self.dragPasteboardHasFileURLs()
+        } else {
+            hasFileURLs = fileDragTracker.isExternalFileDragActive
+        }
+        return fileDragTracker.evaluate(
+            isMouseDown: isMouseDown,
+            dragChangeCount: currentChangeCount,
+            pasteboardHasFileURLs: hasFileURLs
+        )
     }
 
     private static func draggingInfoHasFileURLs(_ info: NSDraggingInfo) -> Bool {
@@ -389,13 +409,29 @@ public final class IslandWindowController: NSObject {
     // MARK: - Monitors & Timers
 
     private func installMonitors() {
-        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] _ in
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            let isMouseUp = (event.type == .leftMouseUp)
             Task { @MainActor in
-                self?.evaluatePointer()
+                guard let self else { return }
+                if isMouseUp {
+                    self.fileDragTracker.markMouseUp(dragChangeCount: NSPasteboard(name: .drag).changeCount)
+                }
+                self.evaluatePointer(forceMouseUp: isMouseUp)
             }
         }
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .leftMouseDown, .leftMouseUp]) { [weak self] event in
-            self?.evaluatePointer()
+            guard let self else { return event }
+            var forceMouseUp = false
+            switch event.type {
+            case .leftMouseDown:
+                self.fileDragTracker.markLocalMouseDown(dragChangeCount: NSPasteboard(name: .drag).changeCount)
+            case .leftMouseUp:
+                self.fileDragTracker.markMouseUp(dragChangeCount: NSPasteboard(name: .drag).changeCount)
+                forceMouseUp = true
+            default:
+                break
+            }
+            self.evaluatePointer(forceMouseUp: forceMouseUp)
             return event
         }
         scrollMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel]) { [weak self] event in
@@ -443,17 +479,11 @@ public final class IslandWindowController: NSObject {
     }
 
     private func checkDragWakeAndIdleServices() {
-        let dragPasteboard = NSPasteboard(name: .drag)
-        let currentChangeCount = dragPasteboard.changeCount
         let isMouseDown = NSEvent.pressedMouseButtons != 0
-
-        if isMouseDown || currentChangeCount != lastDragPasteboardChangeCount {
-            lastDragPasteboardChangeCount = currentChangeCount
-            if isMouseDown && Self.dragPasteboardHasFileURLs() {
-                ensurePointerTimerRunning()
-                evaluatePointer()
-                return
-            }
+        if evaluateExternalFileDrag(isMouseDown: isMouseDown) {
+            ensurePointerTimerRunning()
+            evaluatePointer()
+            return
         }
 
         if viewModel.isExpanded || isDragTargeted || didAutoExpandForDrag {
@@ -587,7 +617,7 @@ public final class IslandWindowController: NSObject {
 
     // MARK: - Pointer, Occlusion, Fullscreen & OLED Shift Evaluation
 
-    private func evaluatePointer() {
+    private func evaluatePointer(forceMouseUp: Bool = false) {
         let mouse = NSEvent.mouseLocation
         let dockEdge = viewModel.settings.dockEdge
 
@@ -614,8 +644,8 @@ public final class IslandWindowController: NSObject {
         let edgeOffset = currentEdgeOffset(for: dockEdge)
         let notchActive = (dockEdge == .top) && viewModel.hasHardwareNotch && (viewModel.settings.form == .notch)
 
-        let isMouseDown = NSEvent.pressedMouseButtons != 0
-        let isFileDrag = isMouseDown && Self.dragPasteboardHasFileURLs()
+        let isMouseDown = !forceMouseUp && (NSEvent.pressedMouseButtons != 0)
+        let isFileDrag = evaluateExternalFileDrag(isMouseDown: isMouseDown)
 
         let interactiveRect = IslandHitGeometry.interactiveRect(
             canvasSize: canvasSize,
@@ -816,7 +846,7 @@ public final class IslandWindowController: NSObject {
                             self.hoverEnterTimer = nil
                             guard !self.viewModel.isExpanded else { return }
                             let stillMouseDown = NSEvent.pressedMouseButtons != 0
-                            let stillFileDrag = stillMouseDown && Self.dragPasteboardHasFileURLs()
+                            let stillFileDrag = self.evaluateExternalFileDrag(isMouseDown: stillMouseDown)
                             if stillMouseDown && !stillFileDrag { return }
                             if stillFileDrag {
                                 self.handleFileDragEntered()

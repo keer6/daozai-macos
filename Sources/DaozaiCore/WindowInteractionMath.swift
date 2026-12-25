@@ -581,3 +581,69 @@ public enum ShelfBatchMath {
         return ShelfStitchLayout(targetWidth: targetWidth, totalHeight: totalHeight, scaledHeights: heights)
     }
 }
+
+// MARK: - File Drag Session Tracker
+
+/// Distinguishes genuine external file drags (where macOS increments `NSPasteboard(name: .drag).changeCount`
+/// while the mouse button is held down outside the app) from stale `.drag` pasteboard contents left behind
+/// by past drags elsewhere in macOS, as well as normal clicks or drag-outs originating inside Daozai itself.
+public struct FileDragSessionTracker: Equatable, Sendable {
+    public private(set) var lastObservedChangeCount: Int
+    public private(set) var isExternalFileDragActive: Bool = false
+    public private(set) var startedInsideApp: Bool = false
+
+    public init(initialChangeCount: Int) {
+        self.lastObservedChangeCount = initialChangeCount
+    }
+
+    /// Marks a `.leftMouseDown` that originated inside Daozai so clicking UI controls
+    /// (such as page switch arrows/dots) or dragging a file out of Shelf never triggers incoming Shelf capture.
+    public mutating func markLocalMouseDown(dragChangeCount: Int) {
+        startedInsideApp = true
+        isExternalFileDragActive = false
+        lastObservedChangeCount = dragChangeCount
+    }
+
+    /// Immediately clears active drag/click state upon `.leftMouseUp` or drop completion.
+    public mutating func markMouseUp(dragChangeCount: Int) {
+        isExternalFileDragActive = false
+        startedInsideApp = false
+        lastObservedChangeCount = dragChangeCount
+    }
+
+    /// Marks an external file drag confirmed by AppKit's `NSDraggingDestination` (`draggingSource == nil`).
+    public mutating func markExternalDragEntered(dragChangeCount: Int) {
+        lastObservedChangeCount = dragChangeCount
+        if !startedInsideApp {
+            isExternalFileDragActive = true
+        }
+    }
+
+    /// Evaluates whether an external file drag is actively in progress.
+    /// Never activates merely because `isMouseDown && pasteboardHasFileURLs` when `dragChangeCount`
+    /// has not incremented since the previous observation.
+    @discardableResult
+    public mutating func evaluate(
+        isMouseDown: Bool,
+        dragChangeCount: Int,
+        pasteboardHasFileURLs: Bool
+    ) -> Bool {
+        guard isMouseDown else {
+            isExternalFileDragActive = false
+            startedInsideApp = false
+            lastObservedChangeCount = dragChangeCount
+            return false
+        }
+
+        if dragChangeCount != lastObservedChangeCount {
+            lastObservedChangeCount = dragChangeCount
+            if !startedInsideApp && pasteboardHasFileURLs {
+                isExternalFileDragActive = true
+            } else if !pasteboardHasFileURLs {
+                isExternalFileDragActive = false
+            }
+        }
+
+        return isExternalFileDragActive
+    }
+}

@@ -272,4 +272,48 @@ struct WindowAndParityTests {
         #expect(!optedOut.enabledPages.contains(.aiQuota))
         #expect(optedOut.enabledPages.contains(.mail))
     }
+
+    @Test("FileDragSessionTracker ignores stale drag pasteboard on clicks and internal drag-outs, detects genuine external file drags")
+    func fileDragSessionTracker() {
+        var tracker = FileDragSessionTracker(initialChangeCount: 42)
+        func eval(_ isMouseDown: Bool, _ changeCount: Int, _ hasFiles: Bool) -> Bool {
+            tracker.evaluate(isMouseDown: isMouseDown, dragChangeCount: changeCount, pasteboardHasFileURLs: hasFiles)
+        }
+
+        // 1. Stale `.drag` pasteboard still holds old file URLs (changeCount unchanged at 42).
+        // Clicking page-switch arrows/dots inside Daozai must NEVER activate external file drag.
+        tracker.markLocalMouseDown(dragChangeCount: 42)
+        #expect(!eval(true, 42, true))
+        tracker.markMouseUp(dragChangeCount: 42)
+        #expect(!eval(false, 42, true))
+
+        // Even without markLocalMouseDown (e.g. clicking another app or non-activating panel), unchanged changeCount stays false.
+        #expect(!eval(true, 42, true))
+        #expect(!eval(false, 42, true))
+
+        // 2. Genuine external Finder file drag: changeCount bumps 42 -> 43 while mouse is held outside Daozai.
+        #expect(eval(true, 43, true))
+        // Stays active across subsequent frames while mouse remains held down.
+        #expect(eval(true, 43, true))
+        // Resets immediately on mouse up, and subsequent clicks with stale changeCount 43 stay false.
+        #expect(!eval(false, 43, true))
+        #expect(!eval(true, 43, true))
+
+        // 3. External non-file drag (e.g. selecting/dragging text in browser): changeCount bumps 43 -> 44 without file URLs.
+        #expect(!eval(false, 43, false))
+        #expect(!eval(true, 44, false))
+        #expect(!eval(false, 44, false))
+
+        // 4. Dragging a file OUT of Daozai's own Shelf bumps changeCount 44 -> 45, but startedInsideApp blocks incoming Shelf trigger.
+        tracker.markLocalMouseDown(dragChangeCount: 44)
+        #expect(!eval(true, 45, true))
+        tracker.markMouseUp(dragChangeCount: 45)
+        #expect(!eval(false, 45, true))
+
+        // 5. Fast Finder drag that enters NSDraggingDestination directly sets active external drag cleanly.
+        tracker.markExternalDragEntered(dragChangeCount: 46)
+        #expect(eval(true, 46, true))
+        tracker.markMouseUp(dragChangeCount: 46)
+        #expect(!tracker.isExternalFileDragActive)
+    }
 }
