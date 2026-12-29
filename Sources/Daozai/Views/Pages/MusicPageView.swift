@@ -35,11 +35,11 @@ public struct MusicPageView: View {
                             .help(track.hasTrack ? "点击唤起播放器" : "点击打开音乐播放器")
 
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(track.hasTrack ? track.title : "暂未播放音乐")
+                                Text(track.hasTrack ? track.title : vm.t("暂未播放音乐", "Not Playing"))
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(palette.primaryText)
                                     .lineLimit(1)
-                                Text(track.hasTrack ? (track.artist.isEmpty ? track.sourceApp : track.artist) : "打开 Apple Music / 网易云 / Spotify")
+                                Text(track.hasTrack ? (track.artist.isEmpty ? track.sourceApp : track.artist) : vm.t("打开 Apple Music / 网易云 / Spotify", "Launch Apple Music / Spotify / NetEase"))
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(palette.secondaryText)
                                     .lineLimit(1)
@@ -93,7 +93,7 @@ public struct MusicPageView: View {
                         Button {
                             vm.settings.showIslandLyrics.toggle()
                         } label: {
-                            Text("岛上歌词")
+                            Text(vm.t("岛上歌词", "Lyrics"))
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(vm.settings.showIslandLyrics ? .white : palette.secondaryText)
                                 .padding(.horizontal, 8)
@@ -238,7 +238,7 @@ public struct MusicPageView: View {
                 Image(systemName: "hifispeaker.2.fill")
                     .font(.system(size: 11))
                     .foregroundStyle(DaozaiColors.blue)
-                Text("切换音频输出设备")
+                Text(vm.t("切换音频输出设备", "Audio Output Device"))
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(palette.primaryText)
                 Spacer()
@@ -311,28 +311,40 @@ public struct MusicPageView: View {
 
     @ViewBuilder
     private func artworkView(track: NowPlayingTrack) -> some View {
-        if let img = vm.nowPlayingArtworkImage {
-            Image(nsImage: img)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 52, height: 52)
-                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
-        } else {
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color(red: 235/255, green: 64/255, blue: 158/255), Color(red: 132/255, green: 72/255, blue: 245/255)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
+        ZStack {
+            if track.hasTrack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(vm.cloudTint.opacity(0.32))
+                    .frame(width: 56, height: 56)
+                    .blur(radius: 10)
+            }
+            if let img = vm.nowPlayingArtworkImage {
+                Image(nsImage: img)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 52, height: 52)
+                    .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .shadow(color: vm.cloudTint.opacity(0.30), radius: 6, x: 0, y: 2)
+                    .id(track.trackKey)
+                    .transition(.opacity)
+            } else {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(red: 235/255, green: 64/255, blue: 158/255), Color(red: 132/255, green: 72/255, blue: 245/255)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
                     )
-                )
-                .frame(width: 52, height: 52)
-                .overlay(
-                    Image(systemName: "music.note")
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(.white)
-                )
+                    .frame(width: 52, height: 52)
+                    .overlay(
+                        Image(systemName: "music.note")
+                            .font(.system(size: 21, weight: .semibold))
+                            .foregroundStyle(.white)
+                    )
+            }
         }
+        .animation(.easeInOut(duration: 0.25), value: track.trackKey)
     }
 
     private var lyricsPanel: some View {
@@ -374,12 +386,12 @@ public struct MusicPageView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else if vm.lyricsLoading {
-                Text("正在匹配歌词…")
+                Text(vm.t("正在匹配歌词…", "Loading lyrics…"))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.dimText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             } else if vm.lyrics.lines.isEmpty {
-                Text("未找到同步歌词")
+                Text(vm.t("未找到同步歌词", "No synced lyrics found"))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.dimText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

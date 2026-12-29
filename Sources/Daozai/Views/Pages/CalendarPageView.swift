@@ -21,9 +21,21 @@ public struct CalendarPageView: View {
         f.dateFormat = "yyyy年M月"
         return f
     }()
+    private static let monthTitleEnFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MMM yyyy"
+        return f
+    }()
     private static let dayTitleFmt: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "M月d日"
+        return f
+    }()
+    private static let dayTitleEnFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "MMM d"
         return f
     }()
     private static let timeFmt: DateFormatter = {
@@ -58,7 +70,7 @@ public struct CalendarPageView: View {
                     Spacer()
 
                     if !cal.isDateInToday(vm.selectedCalendarDay) || !cal.isDate(vm.calendarMonth, equalTo: Date(), toGranularity: .month) {
-                        Button("今") {
+                        Button(vm.t("今", "Now")) {
                             let today = Date()
                             vm.calendarMonth = today
                             vm.selectedCalendarDay = today
@@ -70,17 +82,20 @@ public struct CalendarPageView: View {
                         .padding(.horizontal, 4.5)
                         .padding(.vertical, 1.5)
                         .background(Capsule().fill(DaozaiColors.blue.opacity(0.16)))
-                        .help("回到今天")
+                        .help(vm.t("回到今天", "Jump to Today"))
                     }
 
-                    Text(LunarCalendar.info(for: vm.selectedCalendarDay).fullLabel)
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(DaozaiColors.blue)
+                    if !vm.isEnglish {
+                        Text(LunarCalendar.info(for: vm.selectedCalendarDay).fullLabel)
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(DaozaiColors.blue)
+                    }
                 }
 
                 // Weekday header
+                let weekdays = vm.isEnglish ? ["M", "T", "W", "T", "F", "S", "S"] : ["一", "二", "三", "四", "五", "六", "日"]
                 HStack(spacing: 0) {
-                    ForEach(["一", "二", "三", "四", "五", "六", "日"], id: \.self) { wd in
+                    ForEach(Array(weekdays.enumerated()), id: \.offset) { _, wd in
                         Text(wd)
                             .font(.system(size: 9.5, weight: .medium))
                             .foregroundStyle(palette.dimText)
@@ -131,7 +146,7 @@ public struct CalendarPageView: View {
                         .foregroundStyle(palette.primaryText)
                     Spacer()
                     if !vm.calendarAuthorized {
-                        Button("连接系统日历") {
+                        Button(vm.t("连接系统日历", "Connect Calendar")) {
                             vm.requestCalendarPermission()
                         }
                         .buttonStyle(.plain)
@@ -145,7 +160,7 @@ public struct CalendarPageView: View {
                         addingEvent.toggle()
                         vm.isEditingInput = addingEvent
                     } label: {
-                        Text(addingEvent ? "取消" : "+ 新增")
+                        Text(addingEvent ? vm.t("取消", "Cancel") : vm.t("+ 新增", "+ Add"))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(addingEvent ? palette.secondaryText : .white)
                             .padding(.horizontal, 7)
@@ -174,7 +189,7 @@ public struct CalendarPageView: View {
 
     private var addEventForm: some View {
         VStack(alignment: .leading, spacing: 7) {
-            TextField("日程标题，回车保存…", text: $draftTitle)
+            TextField(vm.t("日程标题，回车保存…", "Event title, Enter to save…"), text: $draftTitle)
                 .textFieldStyle(.plain)
                 .font(.system(size: 11.5))
                 .foregroundStyle(palette.primaryText)
@@ -184,7 +199,7 @@ public struct CalendarPageView: View {
                 .onSubmit { commitEvent() }
 
             HStack(spacing: 6) {
-                Text("时间")
+                Text(vm.t("时间", "Time"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(palette.secondaryText)
                 Stepper(value: $draftHour, in: 0...23) {
@@ -194,7 +209,7 @@ public struct CalendarPageView: View {
                 }
                 .controlSize(.mini)
                 Spacer()
-                Button("保存") { commitEvent() }
+                Button(vm.t("保存", "Save")) { commitEvent() }
                     .buttonStyle(.plain)
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.white)
@@ -216,7 +231,7 @@ public struct CalendarPageView: View {
                     Image(systemName: "calendar.badge.checkmark")
                         .font(.system(size: 18))
                         .foregroundStyle(palette.dimText)
-                    Text("当日暂无日程安排")
+                    Text(vm.t("当日暂无日程安排", "No events scheduled"))
                         .font(.system(size: 11))
                         .foregroundStyle(palette.secondaryText)
                 }
@@ -237,7 +252,7 @@ public struct CalendarPageView: View {
                                         .foregroundStyle(palette.primaryText)
                                         .lineLimit(1)
                                     HStack(spacing: 5) {
-                                        Text(event.isAllDay ? "全天" : "\(timeText(event.startDate)) - \(timeText(event.endDate))")
+                                        Text(event.isAllDay ? vm.t("全天", "All Day") : "\(timeText(event.startDate)) - \(timeText(event.endDate))")
                                             .font(.system(size: 9.5, design: .monospaced))
                                             .foregroundStyle(palette.secondaryText)
                                         if let countdown = countdownBadge(for: event) {
@@ -259,7 +274,7 @@ public struct CalendarPageView: View {
                                         HStack(spacing: 2.5) {
                                             Image(systemName: "video.fill")
                                                 .font(.system(size: 8.5, weight: .bold))
-                                            Text("入会")
+                                            Text(vm.t("入会", "Join"))
                                                 .font(.system(size: 9, weight: .semibold))
                                         }
                                         .foregroundStyle(.white)
@@ -268,7 +283,7 @@ public struct CalendarPageView: View {
                                         .background(Capsule().fill(DaozaiColors.green))
                                     }
                                     .buttonStyle(.plain)
-                                    .help("打开 \(event.meetingProvider ?? "线上会议")")
+                                    .help(vm.t("打开 \(event.meetingProvider ?? "线上会议")", "Join \(event.meetingProvider ?? "Meeting")"))
                                 }
 
                                 if event.isLocal {
@@ -305,12 +320,12 @@ public struct CalendarPageView: View {
     }
 
     private func monthTitle(_ date: Date) -> String {
-        Self.monthTitleFmt.string(from: date)
+        (vm.isEnglish ? Self.monthTitleEnFmt : Self.monthTitleFmt).string(from: date)
     }
 
     private func dayTitle(_ date: Date) -> String {
-        let prefix = cal.isDateInToday(date) ? "今天 · " : ""
-        return prefix + Self.dayTitleFmt.string(from: date)
+        let prefix = cal.isDateInToday(date) ? vm.t("今天 · ", "Today · ") : ""
+        return prefix + (vm.isEnglish ? Self.dayTitleEnFmt : Self.dayTitleFmt).string(from: date)
     }
 
     private func timeText(_ date: Date) -> String {
@@ -321,7 +336,7 @@ public struct CalendarPageView: View {
         guard !event.isAllDay else { return nil }
         let mins = Int(event.startDate.timeIntervalSinceNow / 60.0)
         if mins > 0 && mins <= 120 {
-            return "\(mins) 分钟后"
+            return vm.isEnglish ? "in \(mins)m" : "\(mins) 分钟后"
         }
         return nil
     }

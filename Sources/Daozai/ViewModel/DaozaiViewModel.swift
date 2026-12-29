@@ -33,6 +33,9 @@ public final class DaozaiViewModel: ObservableObject {
             if oldValue.mailPollSeconds != settings.mailPollSeconds {
                 scheduleMailTimer()
             }
+            if oldValue.language != settings.language {
+                updateClockStrings()
+            }
             syncGlobalHotkey()
             onSettingsChanged?()
         }
@@ -167,8 +170,14 @@ public final class DaozaiViewModel: ObservableObject {
     @Published public var quickTimers: [QuickTimerItem] = []
     @Published public var pickedColors: [PickedColorRecord] = []
     @Published public var workbenchSubTab: Int = 0 // 0 = command/report, 1 = notes
-    @Published public var toolboxSubTab: Int = 0   // 0 = timers, 1 = world clock, 2 = color picker
+    @Published public var toolboxSubTab: Int = 0   // 0 = timers, 1 = world clock, 2 = color picker, 3 = shortcuts
     @Published public var icsSyncing: Bool = false
+
+    // MARK: - v1.1.0 Focus Mode & Apple Shortcuts State
+    @Published public var systemFocusState: SystemFocusState = .inactive
+    @Published public var shortcutsList: [String] = []
+    @Published public var shortcutsLoading: Bool = false
+    @Published public var runningShortcutName: String? = nil
 
     // MARK: - Feature Sub-Stores (M2)
     public let aiQuotaStore: AIQuotaStore
@@ -188,6 +197,7 @@ public final class DaozaiViewModel: ObservableObject {
     private let hotkeyService = GlobalHotkeyService()
     private let updateService = UpdateService()
     private let keepAwakeService = KeepAwakeService()
+    private let shortcutsService = ShortcutsService()
 
     // MARK: - Callbacks
     public var onSettingsChanged: (() -> Void)?
@@ -406,7 +416,8 @@ public final class DaozaiViewModel: ObservableObject {
         if settings.showResidentPerformance { width += 62 }
         if settings.showResidentBluetooth { width += CGFloat(min(2, residentBluetoothDevices.count)) * 46 }
         if !visibleUnreadBadges.isEmpty { width += CGFloat(min(3, visibleUnreadBadges.count)) * 28 }
-        if nowPlaying.isPlaying { width += 24 }
+        if nowPlaying.isPlaying { width += (settings.showCollapsedMiniArtwork && nowPlayingArtworkImage != nil) ? 40 : 24 }
+        if settings.respectSystemFocusMode && systemFocusState.isActive { width += 16 }
         if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { width += 14 }
         if keepAwakeActive { width += 18 }
         if settings.form == .notch { width += 18 }
@@ -445,9 +456,10 @@ public final class DaozaiViewModel: ObservableObject {
         if settings.showResidentPerformance { rightWing += 46 }
         if settings.showResidentBluetooth && !residentBluetoothDevices.isEmpty { rightWing += 46 }
         if settings.showResidentMailBadge && mailStore.unreadCount > 0 { rightWing += 34 }
-        if includeWaveInWing && nowPlaying.isPlaying { rightWing += 26 }
+        if includeWaveInWing && nowPlaying.isPlaying { rightWing += (settings.showCollapsedMiniArtwork && nowPlayingArtworkImage != nil) ? 40 : 26 }
         if !visibleUnreadBadges.isEmpty { rightWing += CGFloat(min(2, visibleUnreadBadges.count)) * 34 }
         if keepAwakeActive { rightWing += 18 }
+        if settings.respectSystemFocusMode && systemFocusState.isActive { rightWing += 16 }
         if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { rightWing += 16 }
         rightWing += 24
 
@@ -681,10 +693,21 @@ public final class DaozaiViewModel: ObservableObject {
         }
     }
 
-    /// True when meeting quiet mode is enabled and user is inside a live meeting or active camera/mic call.
+    /// True when meeting quiet mode OR macOS Focus/DND mode should suppress non-critical alerts.
     public var isInMeetingQuietMode: Bool {
+        if settings.respectSystemFocusMode && systemFocusState.isActive {
+            return true
+        }
         guard settings.autoQuietDuringMeetings else { return false }
         return activeMeetingEvent != nil || cameraInUse || microphoneInUse
+    }
+
+    public var aiTextAssistEndpoint: AITextAssistEndpoint? {
+        AITextAssistPlanner.resolveEndpoint(from: aiQuotaStore.accounts)
+    }
+
+    public var displayedTodos: [TodoItem] {
+        TodoReminderHelper.sorted(todos, byReminder: settings.sortTodosByReminder)
     }
 
     public func openMeetingURL(_ urlString: String) {
@@ -1014,10 +1037,18 @@ public final class DaozaiViewModel: ObservableObject {
 
     // MARK: - Todo Actions
 
-    public func addTodo(title: String, repeatRule: TodoRepeat, weekdays: [Int] = []) {
+    public func addTodo(title: String, repeatRule: TodoRepeat, weekdays: [Int] = [], reminderTimeMinutes: Int? = nil) {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        todos.insert(TodoItem(title: trimmed, repeatRule: repeatRule, repeatWeekdays: weekdays), at: 0)
+        todos.insert(
+            TodoItem(
+                title: trimmed,
+                repeatRule: repeatRule,
+                repeatWeekdays: weekdays,
+                reminderTimeMinutes: reminderTimeMinutes
+            ),
+            at: 0
+        )
         DaozaiStorage.save(todos, to: "todos.json")
     }
 
@@ -1592,6 +1623,99 @@ public final class DaozaiViewModel: ObservableObject {
         onOpenOnboarding?()
     }
 
+    // MARK: - daozai:// URL Scheme & Apple Shortcuts
+
+    public func handleIncomingURL(_ url: URL) {
+        guard let route = DaozaiURLRouter.parse(url) else { return }
+        switch route {
+        case .toast(let toast):
+            showToast(toast)
+        case .openPage(let page):
+            openPage(page)
+        case .startTimer(let minutes, let label):
+            addAndStartQuickTimer(minutes: minutes, label: label)
+        case .runCommand(let cmd):
+            _ = executeNaturalCommand(cmd)
+        case .toggleExpand:
+            toggleExpand()
+        case .expand:
+            expand()
+        case .collapse:
+            isPinnedOpen = false
+            collapse()
+        case .toggleMinimal:
+            toggleMinimalMode()
+        case .toggleClickThrough:
+            toggleClickThrough()
+        case .toggleKeepAwake:
+            toggleKeepAwake()
+        case .pickColor:
+            pickScreenColor()
+        case .openSettings:
+            openSettings()
+        }
+    }
+
+    public func toggleMinimalMode() {
+        settings.minimalMode.toggle()
+        if settings.minimalMode && isExpanded {
+            isPinnedOpen = false
+            collapse()
+        }
+        showToast(IslandToast(
+            icon: settings.minimalMode ? "minus.circle.fill" : "macwindow",
+            title: settings.minimalMode ? t("已切换极简细线", "Minimal Strip On") : t("已恢复标准小岛", "Standard Island Restored"),
+            detail: settings.minimalMode ? t("鼠标轻触或快捷键可展开", "Hover edge or press hotkey") : "",
+            accentHex: "#3EACF8",
+            duration: 2.0
+        ))
+    }
+
+    public func refreshShortcuts() {
+        guard !previewMode, !shortcutsLoading else { return }
+        shortcutsLoading = true
+        Task {
+            let names = await shortcutsService.listShortcuts()
+            await MainActor.run {
+                self.shortcutsList = names
+                self.shortcutsLoading = false
+            }
+        }
+    }
+
+    public func runShortcut(_ name: String) {
+        guard runningShortcutName == nil else { return }
+        runningShortcutName = name
+        showToast(IslandToast(
+            icon: "bolt.circle.fill",
+            title: t("正在运行快捷指令", "Running Shortcut"),
+            detail: name,
+            accentHex: "#A288FF",
+            duration: 2.0
+        ))
+        Task {
+            let ok = await shortcutsService.runShortcut(named: name)
+            await MainActor.run {
+                self.runningShortcutName = nil
+                self.showToast(IslandToast(
+                    icon: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill",
+                    title: ok ? t("快捷指令已完成", "Shortcut Completed") : t("快捷指令执行失败", "Shortcut Failed"),
+                    detail: name,
+                    accentHex: ok ? "#30D158" : "#FF8A3D",
+                    duration: 2.4
+                ))
+            }
+        }
+    }
+
+    public func togglePinnedShortcut(_ name: String) {
+        if let idx = settings.pinnedShortcuts.firstIndex(of: name) {
+            settings.pinnedShortcuts.remove(at: idx)
+        } else {
+            settings.pinnedShortcuts.insert(name, at: 0)
+        }
+    }
+
     public func checkForUpdates(userInitiated: Bool) {
         if case .checking = updateStatus { return }
         updateStatus = .checking
@@ -1635,9 +1759,27 @@ public final class DaozaiViewModel: ObservableObject {
 
     private func syncGlobalHotkey() {
         let effective: GlobalHotkeyOption = settings.globalHotkeyEnabled ? settings.globalHotkey : .disabled
-        hotkeyService.register(effective) { [weak self] in
-            self?.toggleExpand()
-        }
+        hotkeyService.register(
+            effective,
+            enableSecondary: settings.secondaryHotkeysEnabled,
+            handler: { [weak self] in
+                self?.toggleExpand()
+            },
+            secondaryHandler: { [weak self] action in
+                guard let self else { return }
+                switch action {
+                case .toggleMinimal:
+                    self.toggleMinimalMode()
+                case .toggleClickThrough:
+                    self.toggleClickThrough()
+                case .pickColor:
+                    self.pickScreenColor()
+                case .openWorkbench:
+                    self.workbenchSubTab = 0
+                    self.openPage(.workbench)
+                }
+            }
+        )
     }
 
     // MARK: - Internal Wiring & Loops
@@ -2082,6 +2224,43 @@ public final class DaozaiViewModel: ObservableObject {
             if privacy.microphoneInUse != microphoneInUse { microphoneInUse = privacy.microphoneInUse }
         }
 
+        // System Focus Mode / Do Not Disturb check every 10s
+        if settings.respectSystemFocusMode && (Int(now.timeIntervalSince1970) % 10 == 0) {
+            let focus = FocusModeService.currentState()
+            if focus != systemFocusState {
+                systemFocusState = focus
+            }
+        } else if !settings.respectSystemFocusMode && systemFocusState.isActive {
+            systemFocusState = .inactive
+        }
+
+        // Scheduled Todo reminder check every 15s
+        if Int(now.timeIntervalSince1970) % 15 == 0 {
+            let todayKey = TodoItem.dayKey(for: now)
+            var mutated = false
+            for idx in todos.indices {
+                if TodoReminderHelper.shouldFireReminder(for: todos[idx], at: now) {
+                    todos[idx].lastRemindedDayKey = todayKey
+                    mutated = true
+                    let title = todos[idx].title
+                    let timeStr = todos[idx].reminderTimeMinutes.map(TodoReminderHelper.formatMinutes) ?? ""
+                    showToast(IslandToast(
+                        icon: "bell.badge.fill",
+                        title: t("待办提醒 \(timeStr)", "Todo Reminder \(timeStr)"),
+                        detail: title,
+                        accentHex: "#30D158",
+                        duration: max(5.0, settings.externalToastDuration)
+                    ))
+                    NSSound(named: "Pop")?.play()
+                    sendLocalNotification(title: t("岛仔待办提醒", "Daozai Todo Reminder"), body: title)
+                    break
+                }
+            }
+            if mutated {
+                DaozaiStorage.save(todos, to: "todos.json")
+            }
+        }
+
         // Upcoming calendar event alert check (every 30s) — with one-click Join button when meeting URL is detected!
         if settings.upcomingEventAlertMinutes > 0, now.timeIntervalSince(lastEventCheckAt) >= 30 {
             lastEventCheckAt = now
@@ -2186,12 +2365,20 @@ public final class DaozaiViewModel: ObservableObject {
         let now = Date()
         clockText = (settings.use24HourClock ? Self.clock24Formatter : Self.clock12Formatter).string(from: now)
 
-        let weekdaySymbols = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
         let cal = Calendar.current
         let month = cal.component(.month, from: now)
         let day = cal.component(.day, from: now)
         let wd = cal.component(.weekday, from: now)
-        dateHeaderText = "\(month)月\(day)日 \(weekdaySymbols[max(0, min(6, wd - 1))])"
+        if isEnglish {
+            let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+            let weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+            let mStr = months[max(0, min(11, month - 1))]
+            let wStr = weekdays[max(0, min(6, wd - 1))]
+            dateHeaderText = "\(mStr) \(day) \(wStr)"
+        } else {
+            let weekdaySymbols = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
+            dateHeaderText = "\(month)月\(day)日 \(weekdaySymbols[max(0, min(6, wd - 1))])"
+        }
         lunarShortText = LunarCalendar.info(for: now).shortLabel
     }
 

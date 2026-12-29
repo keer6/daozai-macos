@@ -27,7 +27,7 @@ public struct TimeIslandPageView: View {
         return (0..<16).map { offset in
             let targetDate = cal.date(byAdding: .hour, value: offset, to: now) ?? now
             let hr = cal.component(.hour, from: targetDate)
-            let label = offset == 0 ? "现在" : String(format: "%02d:00", hr)
+            let label = offset == 0 ? vm.t("现在", "Now") : String(format: "%02d:00", hr)
             let forecast: WeatherHourForecast? = hourly.indices.contains(offset)
                 ? hourly[offset]
                 : hourly.first(where: { $0.hour == hr })
@@ -128,7 +128,7 @@ public struct TimeIslandPageView: View {
                         .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(palette.cardBackground.opacity(0.7)))
                 }
                 .buttonStyle(.plain)
-                .help(windowStartOffset == 0 ? "查看后 8 小时" : "回到前 8 小时")
+                .help(windowStartOffset == 0 ? vm.t("查看后 8 小时", "Next 8 hours") : vm.t("回到前 8 小时", "Previous 8 hours"))
             }
             .padding(.horizontal, 4)
             .padding(.vertical, 3)
@@ -188,7 +188,7 @@ public struct TimeIslandPageView: View {
 
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 4) {
-                Text(slot.offset == 0 ? "此刻" : slot.label)
+                Text(slot.offset == 0 ? vm.t("此刻", "Now") : slot.label)
                     .font(.system(size: 11, weight: .bold, design: .rounded))
                     .foregroundStyle(palette.primaryText)
                 if slot.offset > 0 {
@@ -203,7 +203,7 @@ public struct TimeIslandPageView: View {
                     HStack(spacing: 2.5) {
                         Image(systemName: isRoaming ? "pause.fill" : "play.fill")
                             .font(.system(size: 7.5, weight: .bold))
-                        Text(isRoaming ? "停止" : "漫游")
+                        Text(isRoaming ? vm.t("停止", "Stop") : vm.t("漫游", "Roam"))
                             .font(.system(size: 8.5, weight: .semibold))
                     }
                     .foregroundStyle(isRoaming ? .white : skyAccent(hour: slot.hour))
@@ -212,10 +212,10 @@ public struct TimeIslandPageView: View {
                     .background(Capsule().fill(isRoaming ? skyAccent(hour: slot.hour) : skyAccent(hour: slot.hour).opacity(0.16)))
                 }
                 .buttonStyle(.plain)
-                .help("自动漫游预览全天晴雨昼夜变化")
+                .help(vm.t("自动漫游预览全天晴雨昼夜变化", "Auto-preview sky & weather timeline"))
 
                 if selectedOffset != 0 && !isRoaming {
-                    Button("回现在") {
+                    Button(vm.t("回现在", "Now")) {
                         withAnimation(.easeInOut(duration: 0.16)) {
                             windowStartOffset = 0
                             selectedOffset = 0
@@ -254,7 +254,7 @@ public struct TimeIslandPageView: View {
 
             VStack(alignment: .leading, spacing: 2.5) {
                 HStack {
-                    Text("今日进度")
+                    Text(vm.t("今日进度", "Day Progress"))
                         .font(.system(size: 8.5))
                         .foregroundStyle(palette.dimText)
                     Spacer()
@@ -285,15 +285,15 @@ public struct TimeIslandPageView: View {
 
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Text("今日日程与待办")
+                Text(vm.t("今日日程与待办", "Today's Agenda & Tasks"))
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(palette.secondaryText)
                 Spacer()
-                Button("日程") { vm.selectPage(.calendar) }
+                Button(vm.t("日程", "Calendar")) { vm.selectPage(.calendar) }
                     .buttonStyle(.plain)
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(DaozaiColors.blue)
-                Button("待办") { vm.selectPage(.todo) }
+                Button(vm.t("待办", "Tasks")) { vm.selectPage(.todo) }
                     .buttonStyle(.plain)
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(DaozaiColors.green)
@@ -304,7 +304,7 @@ public struct TimeIslandPageView: View {
                     Image(systemName: "sparkles")
                         .font(.system(size: 15))
                         .foregroundStyle(DaozaiColors.yellow)
-                    Text("今天安排从容，专注当下")
+                    Text(vm.t("今天安排从容，专注当下", "Clear schedule today — stay focused"))
                         .font(.system(size: 10.5))
                         .foregroundStyle(palette.secondaryText)
                 }
@@ -318,7 +318,7 @@ public struct TimeIslandPageView: View {
                             RoundedRectangle(cornerRadius: 1.5)
                                 .fill(DaozaiColors.fromHex(ev.colorHex))
                                 .frame(width: 3, height: 14)
-                            Text(ev.isAllDay ? "全天" : shortTime(ev.startDate))
+                            Text(ev.isAllDay ? vm.t("全天", "All Day") : shortTime(ev.startDate))
                                 .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(highlighted ? DaozaiColors.blue : palette.secondaryText)
                             Text(ev.title)
@@ -327,7 +327,7 @@ public struct TimeIslandPageView: View {
                                 .lineLimit(1)
                             Spacer(minLength: 0)
                             if let url = ev.meetingURL {
-                                Button("入会") {
+                                Button(vm.t("入会", "Join")) {
                                     vm.openMeetingURL(url)
                                 }
                                 .buttonStyle(.plain)
@@ -336,7 +336,7 @@ public struct TimeIslandPageView: View {
                                 .padding(.horizontal, 5.5)
                                 .padding(.vertical, 1.5)
                                 .background(Capsule().fill(DaozaiColors.green))
-                                .help("一键打开 \(ev.meetingProvider ?? "会议")")
+                                .help(vm.t("一键打开 \(ev.meetingProvider ?? "会议")", "Join \(ev.meetingProvider ?? "Meeting")"))
                             }
                         }
                         .padding(.horizontal, 7)

@@ -9,8 +9,8 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d "/Applications/Xcode.app/Contents/Develop
 fi
 
 CONFIG="${BUILD_CONFIG:-release}"
-VERSION="${APP_VERSION:-1.0.0}"
-BUILD_NUMBER="${APP_BUILD_NUMBER:-11}"
+VERSION="${APP_VERSION:-1.1.0}"
+BUILD_NUMBER="${APP_BUILD_NUMBER:-12}"
 ARCH_MODE="${ARCH_MODE:-native}"   # native | arm64 | universal
 RUN_AFTER=0
 MAKE_DIST=0
@@ -110,6 +110,19 @@ cat > "$CONTENTS_DIR/Info.plist" << EOF
     <string>岛仔需要与 Apple Music、Spotify 等播放器通信以显示正在播放的歌曲与控制切歌。</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>岛仔需要访问蓝牙状态以展示已连接的耳机、键盘、鼠标等无线设备电量。</string>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLName</key>
+            <string>com.daozai.macos.url</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>daozai</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 EOF

@@ -114,7 +114,7 @@ public struct SettingsView: View {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
-                    TextField("搜索设置项…", text: $searchQuery)
+                    TextField(vm.t("搜索设置项…", "Search settings…"), text: $searchQuery)
                         .textFieldStyle(.plain)
                         .font(.system(size: 11.5))
                     if !searchQuery.isEmpty {
@@ -138,7 +138,7 @@ public struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                             if searchResults.isEmpty {
-                                Text("未找到匹配的设置项")
+                                Text(vm.t("未找到匹配的设置项", "No matching settings"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .padding(10)
@@ -206,7 +206,7 @@ public struct SettingsView: View {
                         Image(systemName: "power")
                             .font(.system(size: 12, weight: .semibold))
                             .frame(width: 18)
-                        Text("退出岛仔")
+                        Text(vm.t("退出岛仔", "Quit Daozai"))
                             .font(.system(size: 12.5, weight: .medium))
                         Spacer()
                         Text("⌘Q")
@@ -293,11 +293,11 @@ public struct SettingsView: View {
 
     private var appearanceSection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("外观与形态")
+            Text(vm.t("外观与形态", "Appearance & Behavior"))
                 .font(.title3.bold())
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("皮肤")
+                Text(vm.t("皮肤", "Skins"))
                     .font(.headline)
 
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
@@ -356,7 +356,7 @@ public struct SettingsView: View {
             }
 
             HStack {
-                Text("停靠边缘")
+                Text(vm.t("停靠边缘", "Dock Edge"))
                 Spacer()
                 Picker("", selection: $vm.settings.dockEdge) {
                     ForEach(IslandDockEdge.allCases) { edge in
@@ -368,11 +368,11 @@ public struct SettingsView: View {
             }
 
             HStack {
-                Text("显示屏幕")
+                Text(vm.t("显示屏幕", "Display"))
                 Spacer()
                 Picker("", selection: $vm.settings.displayName) {
-                    Text("跟随主屏幕").tag("")
-                    Text("跟随鼠标所在屏幕").tag("__follow_mouse__")
+                    Text(vm.t("跟随主屏幕", "Primary Display")).tag("")
+                    Text(vm.t("跟随鼠标所在屏幕", "Follow Mouse Screen")).tag("__follow_mouse__")
                     ForEach(NSScreen.screens, id: \.localizedName) { screen in
                         Text(screen.localizedName).tag(screen.localizedName)
                     }
@@ -382,7 +382,7 @@ public struct SettingsView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Text("岛体大小")
+                    Text(vm.t("岛体大小", "Island Scale"))
                     Spacer()
                     Text("\(Int(round(vm.settings.scale * 100)))%")
                         .monospacedDigit()
@@ -394,20 +394,20 @@ public struct SettingsView: View {
             if vm.settings.dockEdge == .top {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
-                        Text("水平位置偏移")
+                        Text(vm.t("水平位置偏移", "Horizontal Offset"))
                         Spacer()
                         Text("\(Int(round(vm.settings.horizontalOffset))) pt")
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                         if abs(vm.settings.horizontalOffset) > 1 {
-                            Button("居中") { vm.settings.horizontalOffset = 0 }
+                            Button(vm.t("居中", "Center")) { vm.settings.horizontalOffset = 0 }
                                 .controlSize(.mini)
                         }
                     }
                     Slider(value: $vm.settings.horizontalOffset, in: -400...400, step: 10)
                 }
             } else {
-                Text("左右侧边停靠时将自动垂直居中于屏幕工作区，水平偏移不适用。")
+                Text(vm.t("左右侧边停靠时将自动垂直居中于屏幕工作区，水平偏移不适用。", "Side-docked islands center vertically automatically."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -510,20 +510,20 @@ public struct SettingsView: View {
 
                     Divider()
 
-                    Toggle("OLED 防烧屏像素偏移（收起静止时每 45 秒微移 ±3 pt）", isOn: $vm.settings.oledPixelShiftEnabled)
-                    Toggle("触控板双指滑动手势（横滑翻页 / 竖滑展开收起）", isOn: $vm.settings.trackpadSwipeEnabled)
-                    Toggle("拖入置物架后保持展开（自动钉住面板）", isOn: $vm.settings.keepOpenOnShelfDrop)
-                    Toggle("悬停底部页面圆点自动切页（无需点击）", isOn: $vm.settings.hoverPageDotsToSwitch)
-                    Toggle("鼠标穿透模式（收起态不拦截鼠标点击与悬停，可用快捷键呼出）", isOn: $vm.settings.clickThroughEnabled)
+                    Toggle(vm.t("OLED 防烧屏像素偏移（收起静止时每 45 秒微移 ±3 pt）", "OLED burn-in pixel shift (±3 pt every 45s while collapsed)"), isOn: $vm.settings.oledPixelShiftEnabled)
+                    Toggle(vm.t("触控板双指滑动手势（横滑翻页 / 竖滑展开收起）", "Two-finger trackpad gestures (swipe to flip/expand)"), isOn: $vm.settings.trackpadSwipeEnabled)
+                    Toggle(vm.t("拖入置物架后保持展开（自动钉住面板）", "Keep island pinned open after dropping files onto Shelf"), isOn: $vm.settings.keepOpenOnShelfDrop)
+                    Toggle(vm.t("悬停底部页面圆点自动切页（无需点击）", "Hover bottom page dots to switch modules"), isOn: $vm.settings.hoverPageDotsToSwitch)
+                    Toggle(vm.t("鼠标穿透模式（收起态不拦截鼠标点击与悬停，可用快捷键呼出）", "Mouse pass-through while collapsed (toggle via shortcut)"), isOn: $vm.settings.clickThroughEnabled)
                 }
                 .padding(6)
             }
 
-            Toggle("展开卡片固定统一尺寸（464 × 232，切页零跳动）", isOn: $vm.settings.uniformExpandedSize)
-            Toggle("极简收起模式（仅显示细小药丸条）", isOn: $vm.settings.minimalMode)
-            Toggle("MacBook 刘海收起时保持纯黑融合", isOn: $vm.settings.notchPureBlackWhenCollapsed)
-            Toggle("全屏视频 / 游戏时自动隐藏小岛（顶边轻触仍可呼出）", isOn: $vm.settings.autoHideInFullscreen)
-            Toggle("鼠标悬停到顶栏小岛时自动展开（关闭则改为点击展开）", isOn: $vm.settings.hoverToExpand)
+            Toggle(vm.t("展开卡片固定统一尺寸（464 × 232，切页零跳动）", "Uniform expanded card size (464 × 232, zero jump)"), isOn: $vm.settings.uniformExpandedSize)
+            Toggle(vm.t("极简收起模式（仅显示细小药丸条）", "Minimal collapsed strip mode"), isOn: $vm.settings.minimalMode)
+            Toggle(vm.t("MacBook 刘海收起时保持纯黑融合", "Pure black hardware notch blend while collapsed"), isOn: $vm.settings.notchPureBlackWhenCollapsed)
+            Toggle(vm.t("全屏视频 / 游戏时自动隐藏小岛（顶边轻触仍可呼出）", "Auto-hide in full-screen apps (top-edge hover reveals)"), isOn: $vm.settings.autoHideInFullscreen)
+            Toggle(vm.t("鼠标悬停到顶栏小岛时自动展开（关闭则改为点击展开）", "Hover to expand (disable for click-only)"), isOn: $vm.settings.hoverToExpand)
             if vm.settings.hoverToExpand {
                 HStack {
                     Text("悬停防误触延迟")
@@ -551,7 +551,7 @@ public struct SettingsView: View {
                 .frame(width: 210)
             }
             HStack {
-                Text("全局呼出快捷键")
+                Text(vm.t("全局呼出快捷键", "Global Toggle Shortcut"))
                 Spacer()
                 Picker("", selection: Binding(
                     get: { vm.settings.globalHotkeyEnabled ? vm.settings.globalHotkey : .disabled },
@@ -567,11 +567,15 @@ public struct SettingsView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 260)
             }
-            Text("展开后支持键盘 ← / → 翻页、数字键 1–9 直达模块、音乐页 Space 播放/暂停、Esc 收起。")
+            Toggle(vm.t("启用独立动作全局快捷键（⌃⌥M 极简条 · ⌃⌥P 鼠标穿透 · ⌃⌥C 取色 · ⌃⌥W 工作台）",
+                        "Secondary action shortcuts (⌃⌥M Minimal · ⌃⌥P Pass-Through · ⌃⌥C Color · ⌃⌥W Workbench)"),
+                   isOn: $vm.settings.secondaryHotkeysEnabled)
+            Text(vm.t("展开后支持键盘 ← / → 翻页、数字键 1–9 直达模块、音乐页 Space 播放/暂停、Esc 收起。",
+                      "While expanded: ← / → to flip pages, 1–9 to jump, Space to play/pause music, Esc to collapse."))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Toggle("在截图和录屏中隐藏岛仔", isOn: $vm.settings.excludeFromCapture)
-            Toggle("开机自动启动（SMAppService）", isOn: Binding(
+            Toggle(vm.t("在截图和录屏中隐藏岛仔", "Hide Daozai in screenshots & recordings"), isOn: $vm.settings.excludeFromCapture)
+            Toggle(vm.t("开机自动启动（SMAppService）", "Launch at login (SMAppService)"), isOn: Binding(
                 get: { loginItemEnabled },
                 set: { next in
                     if LoginItemService.setEnabled(next) {
@@ -621,18 +625,18 @@ public struct SettingsView: View {
 
     private var pagesSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("页面与常驻栏")
+            Text(vm.t("页面与常驻栏", "Modules & Collapsed Bar"))
                 .font(.title3.bold())
 
-            GroupBox("收起状态常驻与系统 HUD") {
+            GroupBox(vm.t("收起状态常驻与系统 HUD", "Collapsed Bar & System HUD")) {
                 VStack(alignment: .leading, spacing: 8) {
-                    Toggle("显示岛仔宠物伙伴", isOn: $vm.settings.showPet)
-                    Toggle("24 小时制时钟", isOn: $vm.settings.use24HourClock)
-                    Toggle("常驻显示农历日期", isOn: $vm.settings.showResidentLunar)
-                    Toggle("常驻显示当前天气", isOn: $vm.settings.showResidentWeather)
-                    Toggle("常驻显示 AI 额度摘要", isOn: $vm.settings.showResidentAIQuota)
-                    Toggle("常驻显示未读邮件角标", isOn: $vm.settings.showResidentMailBadge)
-                    Toggle("常驻显示系统性能指标", isOn: $vm.settings.showResidentPerformance)
+                    Toggle(vm.t("显示岛仔宠物伙伴", "Show Daozai pet companion"), isOn: $vm.settings.showPet)
+                    Toggle(vm.t("24 小时制时钟", "24-hour clock"), isOn: $vm.settings.use24HourClock)
+                    Toggle(vm.t("常驻显示农历日期", "Show Chinese lunar date"), isOn: $vm.settings.showResidentLunar)
+                    Toggle(vm.t("常驻显示当前天气", "Show live weather temperature"), isOn: $vm.settings.showResidentWeather)
+                    Toggle(vm.t("常驻显示 AI 额度摘要", "Show pinned AI quota badge"), isOn: $vm.settings.showResidentAIQuota)
+                    Toggle(vm.t("常驻显示未读邮件角标", "Show unread mail badge"), isOn: $vm.settings.showResidentMailBadge)
+                    Toggle(vm.t("常驻显示系统性能指标", "Show live performance metric"), isOn: $vm.settings.showResidentPerformance)
                     if vm.settings.showResidentPerformance {
                         HStack {
                             Text(vm.t("收起栏性能指标类型", "Collapsed Metric"))
@@ -649,15 +653,17 @@ public struct SettingsView: View {
                         }
                         .padding(.leading, 14)
                     }
-                    Toggle("常驻显示蓝牙外设电量（收起态）", isOn: $vm.settings.showResidentBluetooth)
-                    Toggle("播放音乐时显示岛上单行歌词", isOn: $vm.settings.showIslandLyrics)
+                    Toggle(vm.t("常驻显示蓝牙外设电量（收起态）", "Show Bluetooth peripheral battery"), isOn: $vm.settings.showResidentBluetooth)
+                    Toggle(vm.t("听歌收起时显示迷你封面与底部播放进度细线", "Show mini album artwork & 2pt playback progress bar while collapsed"), isOn: $vm.settings.showCollapsedMiniArtwork)
+                    Toggle(vm.t("播放音乐时显示岛上单行歌词", "Show live single-line lyrics while playing"), isOn: $vm.settings.showIslandLyrics)
                     Divider()
-                    Toggle("摄像头 / 麦克风占用指示灯", isOn: $vm.settings.privacyIndicatorsEnabled)
-                    Toggle("切换中 / 英文输入法时显示岛上 HUD 轻提示", isOn: $vm.settings.inputSourceHUDEnabled)
-                    Toggle("调节屏幕亮度时显示岛上 HUD 进度条", isOn: $vm.settings.brightnessHUDEnabled)
-                    Toggle("蓝牙外设 / 耳机连接时弹出灵动提示", isOn: $vm.settings.bluetoothConnectToast)
-                    Toggle("蓝牙外设低电量（≤20%）弹窗提醒充电", isOn: $vm.settings.bluetoothLowBatteryAlert)
-                    Toggle("会议免打扰（开会或摄像头/麦克风活跃时静音消息与喝水弹窗）", isOn: $vm.settings.autoQuietDuringMeetings)
+                    Toggle(vm.t("摄像头 / 麦克风占用指示灯", "Camera & microphone privacy indicators"), isOn: $vm.settings.privacyIndicatorsEnabled)
+                    Toggle(vm.t("切换中 / 英文输入法时显示岛上 HUD 轻提示", "Input source switch HUD"), isOn: $vm.settings.inputSourceHUDEnabled)
+                    Toggle(vm.t("调节屏幕亮度时显示岛上 HUD 进度条", "Screen brightness HUD"), isOn: $vm.settings.brightnessHUDEnabled)
+                    Toggle(vm.t("蓝牙外设 / 耳机连接时弹出灵动提示", "Bluetooth connect toast"), isOn: $vm.settings.bluetoothConnectToast)
+                    Toggle(vm.t("蓝牙外设低电量（≤20%）弹窗提醒充电", "Low Bluetooth battery alert (≤20%)"), isOn: $vm.settings.bluetoothLowBatteryAlert)
+                    Toggle(vm.t("会议免打扰（开会或摄像头/麦克风活跃时静音消息与喝水弹窗）", "Meeting Quiet Mode (mute non-critical toasts during calls)"), isOn: $vm.settings.autoQuietDuringMeetings)
+                    Toggle(vm.t("联动 macOS 专注模式 / 勿扰（开启专注时自动静音非关键弹窗并显示月牙标）", "Respect macOS Focus Mode / Do Not Disturb (zero permission)"), isOn: $vm.settings.respectSystemFocusMode)
                 }
                 .padding(6)
             }
@@ -718,7 +724,7 @@ public struct SettingsView: View {
                                 .foregroundStyle(DaozaiColors.accent(for: page))
                                 .frame(width: 18)
 
-                            Text(page.titlePrefix + page.titleAccent)
+                            Text(page.titlePrefix(english: vm.isEnglish) + page.titleAccent(english: vm.isEnglish))
                                 .font(.system(size: 12.5, weight: enabled ? .medium : .regular))
                                 .foregroundStyle(enabled ? .primary : .secondary)
 
@@ -1246,6 +1252,43 @@ public struct SettingsView: View {
                         Text(msg)
                             .font(.caption)
                             .foregroundStyle(DaozaiColors.orange)
+                    }
+                }
+                .padding(6)
+            }
+
+            GroupBox(vm.t("daozai:// URL Scheme 自动化接口", "daozai:// URL Scheme Automation")) {
+                VStack(alignment: .leading, spacing: 7) {
+                    Text(vm.t("支持通过终端、Raycast、Alfred 或 Apple 快捷指令向小岛推送通知、切页、开计时器与执行命令：",
+                              "Trigger island toasts, open modules, start timers, or run Workbench commands from CLI, Raycast, Alfred, or Shortcuts:"))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text("daozai://toast?title=Build+Done&detail=0+warnings&icon=checkmark.circle.fill&color=30D158\ndaozai://page/workbench  ·  daozai://timer?m=10&label=Tea  ·  daozai://cmd?q=focus+25")
+                        .font(.system(size: 10.5, design: .monospaced))
+                        .foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                        .padding(7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor)))
+
+                    HStack(spacing: 8) {
+                        Button(vm.t("复制终端测试命令", "Copy CLI Test Command")) {
+                            let sample = #"open "daozai://toast?title=Build%20Succeeded&detail=All%20tests%20passed&icon=checkmark.circle.fill&color=30D158""#
+                            let pb = NSPasteboard.general
+                            pb.clearContents()
+                            pb.setString(sample, forType: .string)
+                            vm.showToast(IslandToast(icon: "terminal.fill", title: vm.t("已复制命令", "Copied Command"), detail: "daozai://toast", accentHex: "#30D158"))
+                        }
+                        .controlSize(.small)
+
+                        Button(vm.t("立即试发一条通知", "Fire Sample Toast")) {
+                            if let url = URL(string: "daozai://toast?title=Daozai%20URL%20Scheme&detail=Ready%20for%20automation&icon=bolt.fill&color=30D158") {
+                                vm.handleIncomingURL(url)
+                            }
+                        }
+                        .controlSize(.small)
                     }
                 }
                 .padding(6)

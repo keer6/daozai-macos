@@ -43,10 +43,12 @@ public struct FocusPageView: View {
                             .background(Circle().fill(palette.buttonBackground))
                     }
                     .buttonStyle(.plain)
-                    .help("重置计时")
+                    .help(vm.t("重置计时", "Reset Timer"))
                 }
 
-                Text(vm.pomodoroIsBreak ? "休息时间 · 已完成 \(vm.pomodoroCompletedCount) 轮" : "专注时间 · 已完成 \(vm.pomodoroCompletedCount) 轮")
+                Text(vm.pomodoroIsBreak
+                     ? vm.t("休息时间 · 已完成 \(vm.pomodoroCompletedCount) 轮", "Break · \(vm.pomodoroCompletedCount) sessions done")
+                     : vm.t("专注时间 · 已完成 \(vm.pomodoroCompletedCount) 轮", "Focus · \(vm.pomodoroCompletedCount) sessions done"))
                     .font(.system(size: 10.5))
                     .foregroundStyle(palette.secondaryText)
 
@@ -54,7 +56,7 @@ public struct FocusPageView: View {
                     Button {
                         vm.switchPomodoroMode(isBreak: false)
                     } label: {
-                        Text("专注")
+                        Text(vm.t("专注", "Focus"))
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(!vm.pomodoroIsBreak ? .white : palette.secondaryText)
                             .frame(width: 64, height: 26)
@@ -82,7 +84,7 @@ public struct FocusPageView: View {
                     Button {
                         vm.switchPomodoroMode(isBreak: true)
                     } label: {
-                        Text("休息")
+                        Text(vm.t("休息", "Break"))
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(vm.pomodoroIsBreak ? .white : palette.secondaryText)
                             .frame(width: 64, height: 26)

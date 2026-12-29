@@ -9,6 +9,9 @@ public struct MailPageView: View {
     private let onCopyCode: (String) -> Void
     private let onOpenSettings: () -> Void
     private let hideExpiredCodes: Bool
+    private let isEnglish: Bool
+
+    private func t(_ zh: String, _ en: String) -> String { isEnglish ? en : zh }
 
     @State private var searchText: String = ""
     @State private var onlyUnreadFilter: Bool = false
@@ -29,7 +32,8 @@ public struct MailPageView: View {
         isEditingInput: Binding<Bool>,
         onCopyCode: @escaping (String) -> Void = { _ in },
         onOpenSettings: @escaping () -> Void = {},
-        hideExpiredCodes: Bool = false
+        hideExpiredCodes: Bool = false,
+        isEnglish: Bool = false
     ) {
         self.store = store
         self.palette = palette
@@ -37,6 +41,7 @@ public struct MailPageView: View {
         self.onCopyCode = onCopyCode
         self.onOpenSettings = onOpenSettings
         self.hideExpiredCodes = hideExpiredCodes
+        self.isEnglish = isEnglish
     }
 
     private var enabledAccounts: [MailAccount] {
@@ -88,6 +93,7 @@ public struct MailPageView: View {
                 MailReaderView(
                     message: selected,
                     palette: palette,
+                    isEnglish: isEnglish,
                     visibleCode: visibleCode(for: selected),
                     hasHiddenExpiredCode: isCodeHidden(for: selected),
                     copiedFeedback: copiedFeedbackKey == selected.id,
@@ -150,7 +156,7 @@ public struct MailPageView: View {
                             .foregroundStyle(palette.primaryText)
                             .lineLimit(1)
                         Spacer(minLength: 0)
-                        Button("设置", action: onOpenSettings)
+                        Button(t("设置", "Settings"), action: onOpenSettings)
                             .buttonStyle(.plain)
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(DaozaiColors.blue)
@@ -170,7 +176,7 @@ public struct MailPageView: View {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 16))
                             .foregroundStyle(palette.dimText)
-                        Text("未找到匹配的邮件")
+                        Text(t("未找到匹配的邮件", "No matching messages"))
                             .font(.system(size: 11))
                             .foregroundStyle(palette.secondaryText)
                     }
@@ -198,7 +204,7 @@ public struct MailPageView: View {
                     .font(.system(size: 9.5))
                     .foregroundStyle(palette.dimText)
 
-                TextField("搜索发件人、主题或验证码…", text: $searchText)
+                TextField(t("搜索发件人、主题或验证码…", "Search sender, subject, or OTP…"), text: $searchText)
                     .textFieldStyle(.plain)
                     .font(.system(size: 10.5))
                     .foregroundStyle(palette.primaryText)
@@ -232,7 +238,7 @@ public struct MailPageView: View {
             Button {
                 onlyUnreadFilter.toggle()
             } label: {
-                Text("未读")
+                Text(t("未读", "Unread"))
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(onlyUnreadFilter ? .white : palette.secondaryText)
                     .padding(.horizontal, 6.5)
@@ -240,7 +246,7 @@ public struct MailPageView: View {
                     .background(Capsule().fill(onlyUnreadFilter ? DaozaiColors.blue : palette.buttonBackground))
             }
             .buttonStyle(.plain)
-            .help("仅显示未读邮件")
+            .help(t("仅显示未读邮件", "Show unread only"))
 
             Button {
                 onlyCodesFilter.toggle()
@@ -248,7 +254,7 @@ public struct MailPageView: View {
                 HStack(spacing: 3) {
                     Image(systemName: "number")
                         .font(.system(size: 9, weight: .bold))
-                    Text("验证码")
+                    Text(t("验证码", "OTP"))
                         .font(.system(size: 9.5, weight: .semibold))
                 }
                 .foregroundStyle(onlyCodesFilter ? .white : palette.secondaryText)
@@ -257,7 +263,7 @@ public struct MailPageView: View {
                 .background(Capsule().fill(onlyCodesFilter ? DaozaiColors.green : palette.buttonBackground))
             }
             .buttonStyle(.plain)
-            .help("仅显示包含验证码的邮件")
+            .help(t("仅显示包含验证码的邮件", "Show OTP messages only"))
 
             if let webmailURL = primaryWebmailURL {
                 Button {
@@ -270,7 +276,7 @@ public struct MailPageView: View {
                         .background(Circle().fill(palette.buttonBackground))
                 }
                 .buttonStyle(.plain)
-                .help("在浏览器中打开网页版邮箱")
+                .help(t("在浏览器中打开网页版邮箱", "Open Webmail"))
             }
 
             Button {
@@ -291,7 +297,7 @@ public struct MailPageView: View {
             }
             .buttonStyle(.plain)
             .disabled(store.isSyncing)
-            .help("同步收件箱")
+            .help(t("同步收件箱", "Sync Inbox"))
 
             Button(action: onOpenSettings) {
                 Image(systemName: "gearshape")
@@ -301,7 +307,7 @@ public struct MailPageView: View {
                     .background(Circle().fill(palette.buttonBackground))
             }
             .buttonStyle(.plain)
-            .help("在设置中管理邮箱账号")
+            .help(t("在设置中管理邮箱账号", "Manage Mail Accounts"))
         }
     }
 
@@ -340,7 +346,7 @@ public struct MailPageView: View {
                     triggerCopy(code: code, key: msg.id)
                 } label: {
                     HStack(spacing: 3) {
-                        Text(copied ? "已复制" : code)
+                        Text(copied ? t("已复制", "Copied") : code)
                             .font(.system(size: 10, weight: .bold, design: .monospaced))
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
                             .font(.system(size: 8.5, weight: .semibold))
@@ -354,9 +360,9 @@ public struct MailPageView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .help("点击复制验证码 \(code)")
+                .help(t("点击复制验证码 \(code)", "Copy OTP \(code)"))
             } else if isCodeHidden(for: msg) {
-                Text("已隐藏")
+                Text(t("已隐藏", "Hidden"))
                     .font(.system(size: 9, weight: .medium))
                     .foregroundStyle(palette.dimText)
                     .padding(.horizontal, 6)
@@ -384,18 +390,19 @@ public struct MailPageView: View {
                 .font(.system(size: 22))
                 .foregroundStyle(DaozaiColors.blue)
 
-            Text("暂未连接邮箱账号")
+            Text(t("暂未连接邮箱账号", "No Mail Accounts Connected"))
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(palette.primaryText)
 
-            Text("支持 QQ / 163 / 126 / 腾讯企业邮 / iCloud / Gmail / 自定义 IMAP over TLS，自动识别并一键复制验证码")
+            Text(t("支持 QQ / 163 / 126 / 腾讯企业邮 / iCloud / Gmail / 自定义 IMAP over TLS，自动识别并一键复制验证码",
+                   "Supports QQ / 163 / iCloud / Gmail / custom IMAP over TLS with automatic 1-click OTP extraction"))
                 .font(.system(size: 10))
                 .foregroundStyle(palette.secondaryText)
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 12)
 
             Button(action: onOpenSettings) {
-                Label("前往设置添加邮箱", systemImage: "gearshape.fill")
+                Label(t("前往设置添加邮箱", "Add Account in Settings"), systemImage: "gearshape.fill")
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 11)
@@ -413,17 +420,17 @@ public struct MailPageView: View {
         VStack(spacing: 7) {
             if store.isSyncing {
                 ProgressView().controlSize(.small)
-                Text("正在同步收件箱…")
+                Text(t("正在同步收件箱…", "Syncing inbox…"))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondaryText)
             } else {
                 Image(systemName: "tray")
                     .font(.system(size: 20))
                     .foregroundStyle(palette.dimText)
-                Text("收件箱暂无最近邮件")
+                Text(t("收件箱暂无最近邮件", "No recent messages"))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondaryText)
-                Button("立即同步") {
+                Button(t("立即同步", "Sync Now")) {
                     store.syncAll()
                 }
                 .buttonStyle(.plain)
@@ -475,12 +482,12 @@ public struct MailPageView: View {
             return msg.timeText.isEmpty ? "--:--" : msg.timeText
         }
         let delta = max(0, Int(Date().timeIntervalSince(date)))
-        if delta < 60 { return "刚刚" }
-        if delta < 3600 { return "\(delta / 60) 分钟前" }
+        if delta < 60 { return t("刚刚", "Now") }
+        if delta < 3600 { return isEnglish ? "\(delta / 60)m ago" : "\(delta / 60) 分钟前" }
         if Calendar.current.isDateInToday(date) {
             return Self.timeFmt.string(from: date)
         }
-        return msg.timeText.isEmpty ? "\(delta / 86_400) 天前" : msg.timeText
+        return msg.timeText.isEmpty ? (isEnglish ? "\(delta / 86_400)d ago" : "\(delta / 86_400) 天前") : msg.timeText
     }
 }
 
@@ -489,6 +496,7 @@ public struct MailPageView: View {
 private struct MailReaderView: View {
     let message: MailMessage
     let palette: SkinPalette
+    let isEnglish: Bool
     let visibleCode: String?
     let hasHiddenExpiredCode: Bool
     let copiedFeedback: Bool
@@ -497,6 +505,8 @@ private struct MailReaderView: View {
     let onMoveToTrash: () -> Void
     let onCopyCode: (String) -> Void
     let onRevealExpiredCode: () -> Void
+
+    private func t(_ zh: String, _ en: String) -> String { isEnglish ? en : zh }
 
     private var bodyLines: [MailBodyLine] {
         MailBodyFormatter.lines(html: message.htmlBody, plain: message.plainBody)
@@ -510,7 +520,7 @@ private struct MailReaderView: View {
                     HStack(spacing: 3) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 9, weight: .bold))
-                        Text("收件箱")
+                        Text(t("收件箱", "Inbox"))
                             .font(.system(size: 10.5, weight: .semibold))
                     }
                     .foregroundStyle(palette.primaryText)
@@ -527,7 +537,7 @@ private struct MailReaderView: View {
                         onCopyCode(code)
                     } label: {
                         HStack(spacing: 3) {
-                            Text(copiedFeedback ? "已复制 \(code)" : "验证码 \(code)")
+                            Text(copiedFeedback ? "\(t("已复制", "Copied")) \(code)" : "\(t("验证码", "OTP")) \(code)")
                                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                             Image(systemName: copiedFeedback ? "checkmark" : "doc.on.doc")
                                 .font(.system(size: 8.5, weight: .semibold))
@@ -539,7 +549,7 @@ private struct MailReaderView: View {
                     }
                     .buttonStyle(.plain)
                 } else if hasHiddenExpiredCode {
-                    Button("显示过期验证码", action: onRevealExpiredCode)
+                    Button(t("显示过期验证码", "Show Expired OTP"), action: onRevealExpiredCode)
                         .buttonStyle(.plain)
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(DaozaiColors.orange)
@@ -556,7 +566,7 @@ private struct MailReaderView: View {
                         .background(Circle().fill(palette.buttonBackground))
                 }
                 .buttonStyle(.plain)
-                .help(message.seen ? "标为未读" : "标为已读")
+                .help(message.seen ? t("标为未读", "Mark Unread") : t("标为已读", "Mark Read"))
 
                 Button(action: onMoveToTrash) {
                     Image(systemName: "trash")
@@ -566,7 +576,7 @@ private struct MailReaderView: View {
                         .background(Circle().fill(DaozaiColors.red.opacity(0.14)))
                 }
                 .buttonStyle(.plain)
-                .help("移入回收站")
+                .help(t("移入回收站", "Move to Trash"))
             }
 
             // Scrollable header + formatted body + link chips
@@ -601,7 +611,7 @@ private struct MailReaderView: View {
                     Divider().overlay(palette.strokeBorder)
 
                     if bodyLines.isEmpty {
-                        Text("（这封邮件没有可显示的文本正文）")
+                        Text(t("（这封邮件没有可显示的文本正文）", "(No displayable text content)"))
                             .font(.system(size: 10.5))
                             .foregroundStyle(palette.dimText)
                             .padding(.vertical, 6)
@@ -617,7 +627,7 @@ private struct MailReaderView: View {
                         Divider().overlay(palette.strokeBorder)
                             .padding(.top, 2)
 
-                        Text("邮件中的链接")
+                        Text(t("邮件中的链接", "Links in Message"))
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(palette.secondaryText)
 

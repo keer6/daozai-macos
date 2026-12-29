@@ -347,6 +347,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var worldClockCities: [WorldClockCity] = WorldClockCity.defaultCities
     public var icsSubscriptions: [ICSSubscription] = []
 
+    // v1.1.0: Mini Artwork & Progress, Focus Mode Sync, Shortcuts, Todo Reminders & Action Hotkeys
+    public var showCollapsedMiniArtwork: Bool = true
+    public var respectSystemFocusMode: Bool = true
+    public var sortTodosByReminder: Bool = false
+    public var secondaryHotkeysEnabled: Bool = false
+    public var pinnedShortcuts: [String] = []
+
     public var pageOrder: [IslandPage] = IslandPage.allCases
     public var enabledPages: [IslandPage] = IslandPage.allCases
     public var hasMigratedTimeIsland: Bool = true
@@ -458,6 +465,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
         worldClockCities = decodedWorldCities.isEmpty ? WorldClockCity.defaultCities : decodedWorldCities
         icsSubscriptions = (try? c.decodeIfPresent([ICSSubscription].self, forKey: .icsSubscriptions)) ?? d.icsSubscriptions
 
+        // v1.1.0 settings
+        showCollapsedMiniArtwork = (try? c.decodeIfPresent(Bool.self, forKey: .showCollapsedMiniArtwork)) ?? d.showCollapsedMiniArtwork
+        respectSystemFocusMode = (try? c.decodeIfPresent(Bool.self, forKey: .respectSystemFocusMode)) ?? d.respectSystemFocusMode
+        sortTodosByReminder = (try? c.decodeIfPresent(Bool.self, forKey: .sortTodosByReminder)) ?? d.sortTodosByReminder
+        secondaryHotkeysEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .secondaryHotkeysEnabled)) ?? d.secondaryHotkeysEnabled
+        pinnedShortcuts = (try? c.decodeIfPresent([String].self, forKey: .pinnedShortcuts)) ?? d.pinnedShortcuts
+
         var decodedOrder = (try? c.decodeIfPresent([IslandPage].self, forKey: .pageOrder)) ?? IslandPage.allCases
         for p in IslandPage.allCases where !decodedOrder.contains(p) {
             decodedOrder.append(p)
@@ -543,6 +557,9 @@ public struct TodoItem: Codable, Identifiable, Equatable, Sendable {
     public var repeatWeekdays: [Int]
     public var lastCompletedDayKey: String?
     public var createdAt: Date
+    /// Optional daily reminder time expressed as minutes since midnight (0...1439).
+    public var reminderTimeMinutes: Int?
+    public var lastRemindedDayKey: String?
 
     public init(
         id: UUID = UUID(),
@@ -551,7 +568,9 @@ public struct TodoItem: Codable, Identifiable, Equatable, Sendable {
         repeatRule: TodoRepeat = .none,
         repeatWeekdays: [Int] = [],
         lastCompletedDayKey: String? = nil,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        reminderTimeMinutes: Int? = nil,
+        lastRemindedDayKey: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -560,6 +579,21 @@ public struct TodoItem: Codable, Identifiable, Equatable, Sendable {
         self.repeatWeekdays = repeatWeekdays
         self.lastCompletedDayKey = lastCompletedDayKey
         self.createdAt = createdAt
+        self.reminderTimeMinutes = reminderTimeMinutes.map { max(0, min(23 * 60 + 59, $0)) }
+        self.lastRemindedDayKey = lastRemindedDayKey
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        title = (try? c.decode(String.self, forKey: .title)) ?? ""
+        completed = (try? c.decodeIfPresent(Bool.self, forKey: .completed)) ?? false
+        repeatRule = (try? c.decodeIfPresent(TodoRepeat.self, forKey: .repeatRule)) ?? .none
+        repeatWeekdays = (try? c.decodeIfPresent([Int].self, forKey: .repeatWeekdays)) ?? []
+        lastCompletedDayKey = try? c.decodeIfPresent(String.self, forKey: .lastCompletedDayKey)
+        createdAt = (try? c.decodeIfPresent(Date.self, forKey: .createdAt)) ?? Date()
+        reminderTimeMinutes = (try? c.decodeIfPresent(Int.self, forKey: .reminderTimeMinutes)).map { max(0, min(23 * 60 + 59, $0)) }
+        lastRemindedDayKey = try? c.decodeIfPresent(String.self, forKey: .lastRemindedDayKey)
     }
 
     public var repeatBadge: String? {

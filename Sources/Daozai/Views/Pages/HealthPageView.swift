@@ -9,21 +9,21 @@ public struct HealthPageView: View {
         VStack(spacing: 6) {
             // Sub-mode toggle: 喝水 / 久坐
             HStack(spacing: 6) {
-                subTabButton(title: "饮水", active: vm.healthSubTab == 0, color: DaozaiColors.blue) {
+                subTabButton(title: vm.t("饮水", "Water"), active: vm.healthSubTab == 0, color: DaozaiColors.blue) {
                     vm.healthSubTab = 0
                 }
-                subTabButton(title: "久坐", active: vm.healthSubTab == 1, color: DaozaiColors.sitGreen) {
+                subTabButton(title: vm.t("久坐", "Stand"), active: vm.healthSubTab == 1, color: DaozaiColors.sitGreen) {
                     vm.healthSubTab = 1
                 }
                 Spacer()
                 if vm.healthSubTab == 0 {
-                    Toggle("提醒", isOn: $vm.settings.waterReminderEnabled)
+                    Toggle(vm.t("提醒", "Alert"), isOn: $vm.settings.waterReminderEnabled)
                         .toggleStyle(.switch)
                         .controlSize(.mini)
                         .font(.system(size: 10.5))
                         .foregroundStyle(palette.secondaryText)
                 } else {
-                    Toggle("提醒", isOn: $vm.settings.standReminderEnabled)
+                    Toggle(vm.t("提醒", "Alert"), isOn: $vm.settings.standReminderEnabled)
                         .toggleStyle(.switch)
                         .controlSize(.mini)
                         .font(.system(size: 10.5))
@@ -74,7 +74,7 @@ public struct HealthPageView: View {
                     Button {
                         vm.drinkWater()
                     } label: {
-                        Label("喝一口 +\(vm.settings.waterCupML)ml", systemImage: "drop.fill")
+                        Label(vm.t("喝一口 +\(vm.settings.waterCupML)ml", "Drink +\(vm.settings.waterCupML)ml"), systemImage: "drop.fill")
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
@@ -87,7 +87,7 @@ public struct HealthPageView: View {
                         Button {
                             vm.undoLastWater()
                         } label: {
-                            Text("撤销")
+                            Text(vm.t("撤销", "Undo"))
                                 .font(.system(size: 10.5, weight: .medium))
                                 .foregroundStyle(palette.secondaryText)
                                 .padding(.horizontal, 9)
@@ -129,16 +129,16 @@ public struct HealthPageView: View {
 
         return HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("已连续静坐 \(mins) 分钟")
+                Text(vm.t("已连续静坐 \(mins) 分钟", "Seated for \(mins) min"))
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(palette.primaryText)
-                Text("每 \(vm.settings.standReminderMinutes) 分钟提醒起身活动一下")
+                Text(vm.t("每 \(vm.settings.standReminderMinutes) 分钟提醒起身活动一下", "Stand reminder every \(vm.settings.standReminderMinutes) min"))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondaryText)
                 Button {
                     vm.resetStandTimer()
                 } label: {
-                    Label("我已起身活动", systemImage: "figure.walk")
+                    Label(vm.t("我已起身活动", "I Stood Up"), systemImage: "figure.walk")
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)

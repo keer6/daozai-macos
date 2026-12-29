@@ -12,10 +12,10 @@ public struct WirelessPageView: View {
                     Image(systemName: "airpodspro")
                         .font(.system(size: 22))
                         .foregroundStyle(palette.dimText)
-                    Text(vm.bluetoothScanning ? "正在扫描已连接的无线设备…" : "暂未发现已连接的蓝牙或无线外设")
+                    Text(vm.bluetoothScanning ? vm.t("正在扫描已连接的无线设备…", "Scanning Bluetooth devices…") : vm.t("暂未发现已连接的蓝牙或无线外设", "No connected Bluetooth peripherals"))
                         .font(.system(size: 11))
                         .foregroundStyle(palette.secondaryText)
-                    Button("重新扫描") { vm.refreshBluetooth() }
+                    Button(vm.t("重新扫描", "Rescan")) { vm.refreshBluetooth() }
                         .buttonStyle(.plain)
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.white)
@@ -80,17 +80,17 @@ public struct WirelessPageView: View {
                     .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(ringColor)
             } else {
-                Text("已连接")
+                Text(vm.t("已连接", "Connected"))
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(DaozaiColors.link)
             }
 
             if let caseBat = device.caseBattery {
-                Text("充电盒 \(caseBat)%")
+                Text(vm.t("充电盒 \(caseBat)%", "Case \(caseBat)%"))
                     .font(.system(size: 9, weight: .medium, design: .rounded).monospacedDigit())
                     .foregroundStyle(palette.dimText)
             } else if device.isBatteryCached {
-                Text("上次读取")
+                Text(vm.t("上次读取", "Cached"))
                     .font(.system(size: 8.5, weight: .medium))
                     .foregroundStyle(palette.dimText)
             }

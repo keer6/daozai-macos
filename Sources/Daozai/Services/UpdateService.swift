@@ -24,7 +24,7 @@ public final class UpdateService: @unchecked Sendable {
     public static let repoSlug = "keer6/daozai-macos"
 
     public static var currentVersion: String {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.1.0"
     }
 
     public init() {}

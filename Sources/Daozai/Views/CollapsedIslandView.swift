@@ -196,6 +196,29 @@ private struct CollapsedIslandContent: View {
                 standardBar
             }
         }
+        .overlay(alignment: .bottom) {
+            if !effectiveMinimal
+                && !dockEdge.isSide
+                && vm.activeToast == nil
+                && vm.settings.showCollapsedMiniArtwork
+                && vm.nowPlaying.isPlaying
+                && vm.nowPlaying.duration > 0 {
+                let _ = vm.animationTime
+                let progress = max(0, min(1, vm.nowPlaying.estimatedPosition(at: Date()) / max(1, vm.nowPlaying.duration)))
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.10))
+                        Capsule()
+                            .fill(DaozaiColors.accent(for: .music).opacity(0.88))
+                            .frame(width: max(6, geo.size.width * CGFloat(progress)))
+                    }
+                }
+                .frame(height: 2)
+                .padding(.horizontal, vm.settings.form == .notch ? 26 : 16)
+                .padding(.bottom, 1.5)
+                .allowsHitTesting(false)
+            }
+        }
         .scaleEffect(hoverActive ? 1.015 : 1.0)
         .offset(hoverOffset)
         .animation(reduceMotion ? nil : .spring(response: 0.20, dampingFraction: 0.78), value: hoverActive)
@@ -533,6 +556,9 @@ private struct CollapsedIslandContent: View {
                     if rightVisible.contains("awake") {
                         keepAwakeChip
                     }
+                    if rightVisible.contains("focusMode") {
+                        focusModeChip
+                    }
                     if rightVisible.contains("privacy") {
                         privacyDots
                     }
@@ -624,6 +650,10 @@ private struct CollapsedIslandContent: View {
 
             if visible.contains("awake") {
                 keepAwakeChip
+            }
+
+            if visible.contains("focusMode") {
+                focusModeChip
             }
 
             if visible.contains("privacy") {
@@ -808,7 +838,7 @@ private struct CollapsedIslandContent: View {
             .background(Capsule().fill(DaozaiColors.blue.opacity(0.20)))
         }
         .buttonStyle(.plain)
-        .help("未读邮件 \(unread) 封")
+        .help(vm.t("未读邮件 \(unread) 封", "\(unread) unread message(s)"))
     }
 
     private func perfChip(compact: Bool) -> some View {
@@ -840,8 +870,18 @@ private struct CollapsedIslandContent: View {
 
     private var waveChip: some View {
         Button { vm.openPage(.music) } label: {
-            AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
-                .frame(width: 16, height: 11)
+            HStack(spacing: 4) {
+                if vm.settings.showCollapsedMiniArtwork, let img = vm.nowPlayingArtworkImage {
+                    Image(nsImage: img)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 15, height: 15)
+                        .clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+                        .transition(.opacity)
+                }
+                AudioWaveBars(time: vm.animationTime, color: palette.primaryText)
+                    .frame(width: 16, height: 11)
+            }
         }
         .buttonStyle(.plain)
     }
@@ -885,7 +925,14 @@ private struct CollapsedIslandContent: View {
                 .foregroundStyle(DaozaiColors.yellow)
         }
         .buttonStyle(.plain)
-        .help("保持亮屏已开启（点击关闭）")
+        .help(vm.t("保持亮屏已开启（点击关闭）", "Keep-Awake Active (click to disable)"))
+    }
+
+    private var focusModeChip: some View {
+        Image(systemName: "moon.fill")
+            .font(.system(size: 9.5))
+            .foregroundStyle(DaozaiColors.purple)
+            .help(vm.systemFocusState.displayName ?? vm.t("专注模式已开启", "Focus Mode Active"))
     }
 
     private var privacyDots: some View {
@@ -945,7 +992,8 @@ private struct CollapsedIslandContent: View {
             items.append(CollapsedWingItem(id: "mail", length: 30, priority: 85))
         }
         if showWave && vm.nowPlaying.isPlaying {
-            items.append(CollapsedWingItem(id: "wave", length: 18, priority: 70))
+            let hasArt = vm.settings.showCollapsedMiniArtwork && vm.nowPlayingArtworkImage != nil
+            items.append(CollapsedWingItem(id: "wave", length: hasArt ? 36 : 18, priority: 70))
         }
         if vm.visibleUnreadBadges.indices.contains(0) {
             items.append(CollapsedWingItem(id: "badge0", length: 30, priority: 26))
@@ -955,6 +1003,9 @@ private struct CollapsedIslandContent: View {
         }
         if vm.keepAwakeActive {
             items.append(CollapsedWingItem(id: "awake", length: 16, priority: 20))
+        }
+        if vm.settings.respectSystemFocusMode && vm.systemFocusState.isActive {
+            items.append(CollapsedWingItem(id: "focusMode", length: 14, priority: 68))
         }
         if vm.settings.privacyIndicatorsEnabled && (vm.cameraInUse || vm.microphoneInUse) {
             items.append(CollapsedWingItem(id: "privacy", length: 14, priority: 95))
@@ -993,13 +1044,17 @@ private struct CollapsedIslandContent: View {
             }
         }
         if vm.nowPlaying.isPlaying {
-            items.append(CollapsedWingItem(id: "wave", length: 18, priority: 75))
+            let hasArt = vm.settings.showCollapsedMiniArtwork && vm.nowPlayingArtworkImage != nil
+            items.append(CollapsedWingItem(id: "wave", length: hasArt ? 36 : 18, priority: 75))
         }
         if !vm.visibleUnreadBadges.isEmpty {
             items.append(CollapsedWingItem(id: "badges", length: CGFloat(min(3, vm.visibleUnreadBadges.count)) * 32, priority: 30))
         }
         if vm.keepAwakeActive {
             items.append(CollapsedWingItem(id: "awake", length: 16, priority: 25))
+        }
+        if vm.settings.respectSystemFocusMode && vm.systemFocusState.isActive {
+            items.append(CollapsedWingItem(id: "focusMode", length: 14, priority: 68))
         }
         if vm.settings.privacyIndicatorsEnabled && (vm.cameraInUse || vm.microphoneInUse) {
             items.append(CollapsedWingItem(id: "privacy", length: 14, priority: 95))

@@ -290,7 +290,7 @@ public enum SettingsSearchIndex {
         SettingsSearchItem(id: "resident", tabID: "pages", title: "收起状态常驻信息与宠物", subtitle: "岛仔宠物、24小时制、农历、天气、AI 额度、邮件、CPU、蓝牙", keywords: ["pet", "lunar", "resident", "clock", "bar", "宠物", "常驻", "农历", "时钟", "歌词"]),
         SettingsSearchItem(id: "hud", tabID: "pages", title: "系统 HUD 与会议免打扰", subtitle: "亮度、输入法、蓝牙连接/低电量、隐私灯与会议免打扰", keywords: ["hud", "brightness", "ime", "input", "meeting", "quiet", "dnd", "亮度", "输入法", "蓝牙", "会议", "免打扰", "隐私"]),
         SettingsSearchItem(id: "dockBadge", tabID: "pages", title: "微信 / QQ / 飞书未读角标提醒", subtitle: "读取 Dock 未读角标并一键切窗", keywords: ["wechat", "qq", "feishu", "dingtalk", "slack", "telegram", "dock", "badge", "微信", "消息", "角标", "未读"]),
-        SettingsSearchItem(id: "pageOrder", tabID: "pages", title: "功能页开关与拖拽排序", subtitle: "自定义十二大模块的显示与翻页顺序", keywords: ["order", "sort", "pages", "reorder", "页面", "排序", "模块"]),
+        SettingsSearchItem(id: "pageOrder", tabID: "pages", title: "功能页开关与拖拽排序", subtitle: "自定义十四大模块的显示与翻页顺序", keywords: ["order", "sort", "pages", "reorder", "页面", "排序", "模块"]),
 
         // AI Quota
         SettingsSearchItem(id: "aiQuota", tabID: "aiQuota", title: "AI 额度监控与本机 CLI 发现", subtitle: "DeepSeek、GLM、MiniMax、OpenCode Go、中转站、Codex/Claude", keywords: ["ai", "quota", "deepseek", "glm", "minimax", "claude", "codex", "kimi", "kiro", "relay", "newapi", "额度", "余额", "中转"]),
@@ -310,6 +310,10 @@ public enum SettingsSearchIndex {
 
         // Diagnostics & About
         SettingsSearchItem(id: "language", tabID: "appearance", title: "界面语言（简体中文 / English）", subtitle: "支持跟随系统或即时切换中英文界面", keywords: ["language", "english", "chinese", "i18n", "locale", "语言", "英文", "中文", "双语"]),
+        SettingsSearchItem(id: "secondaryHotkeys", tabID: "appearance", title: "独立快捷动作热键（极简 / 穿透 / 取色 / 工作台）", subtitle: "⌃⌥M 极简细线、⌃⌥P 鼠标穿透、⌃⌥C 取色、⌃⌥W 工作台", keywords: ["hotkey", "shortcut", "minimal", "passthrough", "color", "workbench", "快捷键", "热键", "极简", "取色"]),
+        SettingsSearchItem(id: "miniArtwork", tabID: "pages", title: "收起态迷你专辑封面与播放进度细线", subtitle: "听歌收起时展示缩略封面与 2pt 实时播放进度线", keywords: ["artwork", "album", "music", "progress", "mini", "迷你封面", "封面", "进度", "音乐"]),
+        SettingsSearchItem(id: "systemFocus", tabID: "pages", title: "macOS 系统专注模式（勿扰）联动", subtitle: "系统开启勿扰/工作专注时自动静音非关键岛顶弹窗", keywords: ["focus", "dnd", "disturb", "quiet", "专注模式", "勿扰", "免打扰"]),
+        SettingsSearchItem(id: "urlScheme", tabID: "about", title: "daozai:// URL Scheme 外部自动化接口", subtitle: "通过终端脚本、Raycast、快捷指令或 AI Hook 推送岛顶提醒", keywords: ["url", "scheme", "webhook", "raycast", "cli", "automation", "shortcuts", "协议", "自动化", "快捷指令"]),
         SettingsSearchItem(id: "perfMetric", tabID: "pages", title: "收起栏常驻性能指标（CPU / 内存 / 网速 / 功耗）", subtitle: "自由选择收起态显示 CPU%、内存%、实时网速或整机功耗", keywords: ["cpu", "memory", "network", "power", "watts", "resident", "性能", "网速", "内存", "功耗"]),
         SettingsSearchItem(id: "ics", tabID: "daily", title: "ICS 订阅日历（飞书 / 钉钉 / 节假日）", subtitle: "直接订阅 HTTPS / webcal .ics 日历链接并自动提取会议地址", keywords: ["ics", "ical", "caldav", "subscribe", "holiday", "feishu", "订阅", "日历", "节假日"]),
         SettingsSearchItem(id: "backup", tabID: "about", title: "配置备份导出与恢复", subtitle: "一键导出/导入非敏感配置、待办、便签与本机日程（不含钥匙串密钥）", keywords: ["backup", "export", "import", "migrate", "json", "备份", "导出", "导入", "迁移"]),

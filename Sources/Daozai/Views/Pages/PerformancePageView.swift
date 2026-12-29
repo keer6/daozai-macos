@@ -133,7 +133,7 @@ public struct PerformancePageView: View {
                             .foregroundStyle(palette.secondaryText)
                             .lineLimit(1)
                         if let gMem = p.gpuMemoryGB {
-                            Text(String(format: "显存 %.1f GB", gMem))
+                            Text(String(format: vm.t("显存 %.1f GB", "VRAM %.1f GB"), gMem))
                                 .font(.system(size: 8.5, design: .rounded))
                                 .foregroundStyle(palette.dimText)
                                 .lineLimit(1)
@@ -153,7 +153,7 @@ public struct PerformancePageView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 4) {
                             Circle().fill(DaozaiColors.yellow).frame(width: 5, height: 5)
-                            Text("内存")
+                            Text(vm.t("内存", "RAM"))
                                 .font(.system(size: 10, weight: .semibold))
                                 .foregroundStyle(palette.secondaryText)
                             Spacer(minLength: 0)
@@ -190,7 +190,7 @@ public struct PerformancePageView: View {
                                 }
                             }
                             .frame(height: 4)
-                            Text(String(format: "可用 %.1f GB", avail))
+                            Text(String(format: vm.t("可用 %.1f GB", "Free %.1f GB"), avail))
                                 .font(.system(size: 8.5, design: .rounded))
                                 .foregroundStyle(palette.dimText)
                                 .lineLimit(1)
@@ -212,14 +212,14 @@ public struct PerformancePageView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
                             Circle().fill(DaozaiColors.redTop).frame(width: 5, height: 5)
-                            Text("磁盘")
+                            Text(vm.t("磁盘", "Disk"))
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(palette.secondaryText)
                         }
                         HStack(spacing: 6) {
-                            Text("读 \(formatMB(p.diskReadMBs))")
+                            Text("\(vm.t("读", "R")) \(formatMB(p.diskReadMBs))")
                                 .foregroundStyle(palette.primaryText)
-                            Text("写 \(formatMB(p.diskWriteMBs))")
+                            Text("\(vm.t("写", "W")) \(formatMB(p.diskWriteMBs))")
                                 .foregroundStyle(palette.secondaryText)
                         }
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
@@ -239,7 +239,7 @@ public struct PerformancePageView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 4) {
                             Circle().fill(DaozaiColors.blue).frame(width: 5, height: 5)
-                            Text("网络")
+                            Text(vm.t("网络", "Net"))
                                 .font(.system(size: 9.5, weight: .semibold))
                                 .foregroundStyle(palette.secondaryText)
                         }
@@ -281,7 +281,7 @@ public struct PerformancePageView: View {
                     HStack(spacing: 3) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 9, weight: .bold))
-                        Text("总览")
+                        Text(vm.t("总览", "Back"))
                             .font(.system(size: 10.5, weight: .semibold))
                     }
                     .foregroundStyle(palette.primaryText)
@@ -293,7 +293,7 @@ public struct PerformancePageView: View {
 
                 HStack(spacing: 4) {
                     Circle().fill(accent).frame(width: 6, height: 6)
-                    Text(sortByCPU ? "CPU 占用 Top 5" : "内存占用 Top 5")
+                    Text(sortByCPU ? vm.t("CPU 占用 Top 5", "Top 5 CPU") : vm.t("内存占用 Top 5", "Top 5 RAM"))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(palette.primaryText)
                 }
@@ -304,7 +304,7 @@ public struct PerformancePageView: View {
                     modeSwitchChip(title: "CPU", active: sortByCPU, accent: DaozaiColors.mint) {
                         vm.openPerformanceDrillDown(.topCPU)
                     }
-                    modeSwitchChip(title: "内存", active: !sortByCPU, accent: DaozaiColors.yellow) {
+                    modeSwitchChip(title: vm.t("内存", "RAM"), active: !sortByCPU, accent: DaozaiColors.yellow) {
                         vm.openPerformanceDrillDown(.topMemory)
                     }
                 }

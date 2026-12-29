@@ -15,6 +15,12 @@ public struct ShelfPageView: View {
     @State private var ocrLoading: Bool = false
     @State private var ocrError: String? = nil
 
+    // Opt-in explicitly confirmed AI Translate / Polish state
+    @State private var aiAssistSourceText: String? = nil
+    @State private var aiAssistOutputText: String? = nil
+    @State private var aiAssistLoading: Bool = false
+    @State private var aiAssistError: String? = nil
+
     private static let shortTimeFmt: DateFormatter = {
         let f = DateFormatter()
         f.dateFormat = "HH:mm"
@@ -43,26 +49,38 @@ public struct ShelfPageView: View {
     }
 
     public var body: some View {
+        let en = vm.isEnglish
+        let hasOverlay = (ocrResult != nil) || (aiAssistSourceText != nil)
         ZStack {
             VStack(spacing: 6) {
                 // Sub-tab switch: 置物架 | 剪贴板
-                HStack(spacing: 6) {
-                    tabPill(title: "置物架", count: vm.shelfItems.count, active: vm.shelfSubTab == 0) {
+                HStack(spacing: 5) {
+                    tabPill(title: en ? "Shelf" : "置物架", count: vm.shelfItems.count, active: vm.shelfSubTab == 0) {
                         vm.shelfSubTab = 0
                     }
-                    tabPill(title: "剪贴板", count: vm.clipboardEntries.count, active: vm.shelfSubTab == 1) {
+                    tabPill(title: en ? "Clipboard" : "剪贴板", count: vm.clipboardEntries.count, active: vm.shelfSubTab == 1) {
                         vm.shelfSubTab = 1
                     }
                     Spacer()
                     if vm.shelfSubTab == 0 {
+                        let existingTargets = activeShelfTargets.filter(\.exists)
+                        if existingTargets.count >= 2 {
+                            MultiFileDragHandleView(
+                                urls: existingTargets.map(\.url),
+                                label: en ? "Drag \(existingTargets.count)" : "拖出 \(existingTargets.count) 项"
+                            )
+                            .fixedSize()
+                            .help(en ? "Drag all selected/shelf files out together" : "按住拖动，一次拖出全部选中文件到微信或访达")
+                        }
+
                         if !selectedItemIDs.isEmpty {
                             Button {
                                 selectedItemIDs.removeAll()
                             } label: {
-                                Text("已选 \(selectedItemIDs.count) · 取消")
+                                Text(en ? "\(selectedItemIDs.count) ×" : "选\(selectedItemIDs.count) ×")
                                     .font(.system(size: 9.5, weight: .semibold))
                                     .foregroundStyle(DaozaiColors.purple)
-                                    .padding(.horizontal, 6.5)
+                                    .padding(.horizontal, 6)
                                     .padding(.vertical, 3)
                                     .background(Capsule().fill(DaozaiColors.purple.opacity(0.16)))
                             }
@@ -71,26 +89,26 @@ public struct ShelfPageView: View {
 
                         if !vm.shelfItems.isEmpty {
                             Button { vm.airdropShelfItems(activeShelfTargets) } label: {
-                                Label(selectedItemIDs.isEmpty ? "隔空投送" : "投送(\(activeShelfTargets.count))", systemImage: "paperplane.fill")
-                                    .font(.system(size: 10, weight: .semibold))
+                                Label(en ? "AirDrop" : "隔空投送", systemImage: "paperplane.fill")
+                                    .font(.system(size: 9.5, weight: .semibold))
                                     .foregroundStyle(.white)
-                                    .padding(.horizontal, 8)
+                                    .padding(.horizontal, 7.5)
                                     .padding(.vertical, 3)
                                     .background(Capsule().fill(DaozaiColors.blue.opacity(0.9)))
                             }
                             .buttonStyle(.plain)
-                            .help(selectedItemIDs.isEmpty ? "通过 AirDrop 发送全部文件" : "通过 AirDrop 发送已选文件")
+                            .help(selectedItemIDs.isEmpty ? (en ? "AirDrop all files" : "通过 AirDrop 发送全部文件") : (en ? "AirDrop selected files" : "通过 AirDrop 发送已选文件"))
                         }
 
                         Button { vm.pickShelfFiles() } label: {
-                            Label("添加", systemImage: "plus")
-                                .font(.system(size: 10.5, weight: .medium))
+                            Image(systemName: "plus")
+                                .font(.system(size: 10, weight: .bold))
                                 .foregroundStyle(palette.primaryText)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(Capsule().fill(palette.buttonBackground))
+                                .frame(width: 21, height: 21)
+                                .background(Circle().fill(palette.buttonBackground))
                         }
                         .buttonStyle(.plain)
+                        .help(en ? "Add files" : "添加文件到置物架")
 
                         if !vm.shelfItems.isEmpty {
                             Button {
@@ -101,8 +119,8 @@ public struct ShelfPageView: View {
                                     selectedItemIDs.removeAll()
                                 }
                             } label: {
-                                Text(selectedItemIDs.isEmpty ? "清空" : "移除所选")
-                                    .font(.system(size: 10.5))
+                                Text(selectedItemIDs.isEmpty ? (en ? "Clear" : "清空") : (en ? "Remove" : "移除"))
+                                    .font(.system(size: 10))
                                     .foregroundStyle(palette.secondaryText)
                             }
                             .buttonStyle(.plain)
@@ -110,7 +128,7 @@ public struct ShelfPageView: View {
                     } else {
                         if !vm.clipboardEntries.isEmpty {
                             Button { vm.clearUnpinnedClipboard() } label: {
-                                Text("清空未固定")
+                                Text(en ? "Clear Unpinned" : "清空未固定")
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(palette.secondaryText)
                             }
@@ -147,16 +165,19 @@ public struct ShelfPageView: View {
                     clipboardList
                 }
             }
-            .opacity(ocrResult != nil ? 0.12 : 1.0)
-            .allowsHitTesting(ocrResult == nil)
+            .opacity(hasOverlay ? 0.12 : 1.0)
+            .allowsHitTesting(!hasOverlay)
 
             if let extracted = ocrResult {
                 ocrResultOverlay(extracted)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            } else if let sourceText = aiAssistSourceText {
+                aiAssistOverlay(sourceText: sourceText, en: en)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
         }
         .padding(.horizontal, 4)
-        .animation(.easeInOut(duration: 0.16), value: ocrResult != nil)
+        .animation(.easeInOut(duration: 0.16), value: hasOverlay)
         .onChange(of: vm.shelfItems) { _, items in
             let validIDs = Set(items.map(\.id))
             selectedItemIDs = selectedItemIDs.intersection(validIDs)
@@ -182,7 +203,7 @@ public struct ShelfPageView: View {
                         Image(systemName: isDragTargeted ? "tray.and.arrow.down.fill" : "arrow.down.doc")
                             .font(.system(size: 20))
                             .foregroundStyle(isDragTargeted ? DaozaiColors.purple : palette.dimText)
-                        Text(isDragTargeted ? "松开即可放入置物架" : "将文件拖到这里临时存放，拖出即可发给其他应用")
+                        Text(isDragTargeted ? vm.t("松开即可放入置物架", "Drop to add to Shelf") : vm.t("将文件拖到这里临时存放，拖出即可发给其他应用", "Drag files here to stage, then drag out to any app"))
                             .font(.system(size: 11, weight: isDragTargeted ? .semibold : .regular))
                             .foregroundStyle(isDragTargeted ? palette.primaryText : palette.secondaryText)
                     }
@@ -261,12 +282,12 @@ public struct ShelfPageView: View {
     private var clipboardList: some View {
         Group {
             if !vm.settings.clipboardEnabled {
-                Text("剪贴板历史已关闭，可在设置中重新开启")
+                Text(vm.t("剪贴板历史已关闭，可在设置中重新开启", "Clipboard history is disabled. Enable it in Settings."))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondaryText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if vm.clipboardEntries.isEmpty {
-                Text("复制文字或截图后会自动记录在这里（密码管理器敏感项自动跳过）")
+                Text(vm.t("复制文字或截图后会自动记录在这里（密码管理器敏感项自动跳过）", "Copied text & screenshots appear here (password managers skipped)"))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondaryText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -319,7 +340,19 @@ public struct ShelfPageView: View {
                                     }
                                     .buttonStyle(.plain)
                                     .disabled(ocrLoading)
-                                    .help("本机 Vision OCR 识别截图文字")
+                                    .help(vm.t("本机 Vision OCR 识别截图文字", "On-device Vision OCR"))
+                                } else if entry.text.count >= 4 {
+                                    Button {
+                                        aiAssistSourceText = entry.text
+                                        aiAssistOutputText = nil
+                                        aiAssistError = nil
+                                    } label: {
+                                        Image(systemName: "sparkles")
+                                            .font(.system(size: 9.5, weight: .semibold))
+                                            .foregroundStyle(DaozaiColors.purple)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help(vm.t("AI 翻译 / 润色（需手动确认发送）", "AI Translate / Polish (manual confirm)"))
                                 }
 
                                 Button { vm.togglePinClipboard(entry) } label: {
@@ -398,6 +431,150 @@ public struct ShelfPageView: View {
         }
     }
 
+    private func aiAssistOverlay(sourceText: String, en: Bool) -> some View {
+        let endpoint = vm.aiTextAssistEndpoint
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(DaozaiColors.purple)
+                Text(en ? "AI Translate & Polish (Confirm to Send)" : "AI 翻译与润色（点击下方按钮后才会发送）")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(palette.primaryText)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Button {
+                    aiAssistSourceText = nil
+                    aiAssistOutputText = nil
+                    aiAssistError = nil
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(palette.secondaryText)
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(palette.buttonBackground))
+                }
+                .buttonStyle(.plain)
+            }
+
+            if let endpoint {
+                HStack(spacing: 5) {
+                    ForEach(AITextAssistMode.allCases) { mode in
+                        Button {
+                            runAIAssist(text: sourceText, mode: mode, endpoint: endpoint)
+                        } label: {
+                            Text(mode.displayName(english: en))
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3.5)
+                                .background(Capsule().fill(DaozaiColors.purple.opacity(0.9)))
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(aiAssistLoading)
+                    }
+                    Spacer(minLength: 0)
+                    Text(endpoint.alias)
+                        .font(.system(size: 9))
+                        .foregroundStyle(palette.dimText)
+                        .lineLimit(1)
+                }
+            } else {
+                HStack(spacing: 6) {
+                    Text(en ? "Add a DeepSeek or HTTPS Relay key in Settings → AI Quota first." : "请先在「设置 → AI 额度」配置 DeepSeek 或 HTTPS 中转站密钥。")
+                        .font(.system(size: 10))
+                        .foregroundStyle(DaozaiColors.orange)
+                    Spacer()
+                    Button(en ? "Settings" : "去设置") { vm.openSettings() }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(DaozaiColors.blue)
+                }
+            }
+
+            if let err = aiAssistError {
+                Text(err)
+                    .font(.system(size: 10))
+                    .foregroundStyle(DaozaiColors.orange)
+                    .lineLimit(2)
+            }
+
+            ScrollView(.vertical, showsIndicators: true) {
+                if aiAssistLoading {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text(en ? "Generating…" : "正在请求模型处理…")
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(palette.secondaryText)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else if let output = aiAssistOutputText {
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack {
+                            Text(en ? "Result" : "处理结果")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(DaozaiColors.green)
+                            Spacer()
+                            Button {
+                                let pb = NSPasteboard.general
+                                pb.clearContents()
+                                pb.setString(output, forType: .string)
+                                vm.showToast(IslandToast(icon: "doc.on.clipboard.fill", title: vm.t("已复制结果", "Copied Result"), detail: String(output.prefix(18)), accentHex: "#A288FF", duration: 1.8))
+                            } label: {
+                                Label(en ? "Copy" : "复制结果", systemImage: "doc.on.doc")
+                                    .font(.system(size: 9.5, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 7)
+                                    .padding(.vertical, 2.5)
+                                    .background(Capsule().fill(DaozaiColors.green))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Text(output)
+                            .font(.system(size: 10.5))
+                            .foregroundStyle(palette.primaryText)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text(sourceText)
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(palette.secondaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(7)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(palette.buttonBackground.opacity(0.6)))
+        }
+        .padding(9)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(palette.cardBackground.opacity(0.97))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(palette.strokeBorder, lineWidth: 1))
+        )
+    }
+
+    private func runAIAssist(text: String, mode: AITextAssistMode, endpoint: AITextAssistEndpoint) {
+        guard !aiAssistLoading else { return }
+        aiAssistLoading = true
+        aiAssistError = nil
+        Task {
+            do {
+                let result = try await AITextAssistService.run(text: text, mode: mode, endpoint: endpoint)
+                await MainActor.run {
+                    self.aiAssistLoading = false
+                    self.aiAssistOutputText = result
+                }
+            } catch {
+                await MainActor.run {
+                    self.aiAssistLoading = false
+                    self.aiAssistError = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                }
+            }
+        }
+    }
+
     private func ocrResultOverlay(_ extracted: ShelfExtractedText) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -409,7 +586,7 @@ public struct ShelfPageView: View {
                     .foregroundStyle(palette.primaryText)
                     .lineLimit(1)
                 if let pages = extracted.pageCount {
-                    Text("\(pages)页")
+                    Text(vm.isEnglish ? "\(pages)p" : "\(pages)页")
                         .font(.system(size: 9, weight: .medium))
                         .foregroundStyle(palette.dimText)
                 }
@@ -420,13 +597,13 @@ public struct ShelfPageView: View {
                     pb.setString(extracted.fullText, forType: .string)
                     vm.showToast(IslandToast(
                         icon: "doc.on.clipboard.fill",
-                        title: "已复制提取文字",
-                        detail: "共 \(extracted.fullText.count) 字",
+                        title: vm.t("已复制提取文字", "Copied Extracted Text"),
+                        detail: vm.isEnglish ? "\(extracted.fullText.count) chars" : "共 \(extracted.fullText.count) 字",
                         accentHex: "#66DBFF",
                         duration: 2.0
                     ))
                 } label: {
-                    Label("复制全部", systemImage: "doc.on.doc")
+                    Label(vm.t("复制全部", "Copy All"), systemImage: "doc.on.doc")
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 7.5)
@@ -442,7 +619,7 @@ public struct ShelfPageView: View {
                             ocrResult = nil
                         }
                     } label: {
-                        Label("转待办(\(extracted.todoCandidates.count))", systemImage: "checklist")
+                        Label(vm.isEnglish ? "To Tasks (\(extracted.todoCandidates.count))" : "转待办(\(extracted.todoCandidates.count))", systemImage: "checklist")
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 7.5)
@@ -450,7 +627,7 @@ public struct ShelfPageView: View {
                             .background(Capsule().fill(DaozaiColors.green))
                     }
                     .buttonStyle(.plain)
-                    .help("将识别出的重点条目一键添加到待办清单")
+                    .help(vm.t("将识别出的重点条目一键添加到待办清单", "Add extracted action items to Tasks"))
                 }
 
                 Button {
@@ -508,7 +685,7 @@ private struct ShelfItemCard: View {
                     .truncationMode(.middle)
 
                 HStack(spacing: 5) {
-                    Text(item.exists ? "可拖出" : "已移动")
+                    Text(item.exists ? vm.t("可拖出", "Drag") : vm.t("已移动", "Moved"))
                         .font(.system(size: 8.5))
                         .foregroundStyle(item.exists ? palette.dimText : DaozaiColors.orange)
                     if item.exists {
@@ -520,7 +697,7 @@ private struct ShelfItemCard: View {
                                 .foregroundStyle(DaozaiColors.blue)
                         }
                         .buttonStyle(.plain)
-                        .help("隔空投送此文件")
+                        .help(vm.t("隔空投送此文件", "AirDrop this file"))
                     }
                 }
             }
@@ -542,18 +719,18 @@ private struct ShelfItemCard: View {
                 NSItemProvider(object: item.url as NSURL)
             }
             .contextMenu {
-                Button("打开") { vm.openShelfItem(item) }
-                Button(isSelected ? "取消选中" : "选中参与批处理") { onToggleSelect() }
+                Button(vm.t("打开", "Open")) { vm.openShelfItem(item) }
+                Button(isSelected ? vm.t("取消选中", "Deselect") : vm.t("选中参与批处理", "Select for Batch")) { onToggleSelect() }
                 if item.exists && ShelfOCRService.supportsExtraction(url: item.url) {
-                    Button("提取文字（本机 OCR / PDF）") { onExtractText(item.url) }
+                    Button(vm.t("提取文字（本机 OCR / PDF）", "Extract Text (Local OCR / PDF)")) { onExtractText(item.url) }
                 }
-                Button("通过隔空投送分享…") { vm.airdropShelfItems([item]) }
-                Button("在访达中显示") { vm.revealShelfItem(item) }
+                Button(vm.t("通过隔空投送分享…", "Share via AirDrop…")) { vm.airdropShelfItems([item]) }
+                Button(vm.t("在访达中显示", "Reveal in Finder")) { vm.revealShelfItem(item) }
                 Divider()
-                Button("左移") { vm.moveShelfItem(item, by: -1) }
-                Button("右移") { vm.moveShelfItem(item, by: 1) }
+                Button(vm.t("左移", "Move Left")) { vm.moveShelfItem(item, by: -1) }
+                Button(vm.t("右移", "Move Right")) { vm.moveShelfItem(item, by: 1) }
                 Divider()
-                Button("从置物架移除", role: .destructive) { vm.removeShelfItem(item) }
+                Button(vm.t("从置物架移除", "Remove from Shelf"), role: .destructive) { vm.removeShelfItem(item) }
             }
 
             // Top-left multi-select toggle
@@ -564,7 +741,7 @@ private struct ShelfItemCard: View {
                         .foregroundStyle(isSelected ? DaozaiColors.purple : palette.dimText.opacity(0.65))
                 }
                 .buttonStyle(.plain)
-                .help(isSelected ? "取消多选" : "多选参与批处理/隔空投送")
+                .help(isSelected ? vm.t("取消多选", "Deselect") : vm.t("多选参与批处理/隔空投送", "Select for batch / AirDrop"))
                 Spacer()
                 Button {
                     vm.removeShelfItem(item)
@@ -606,6 +783,10 @@ private struct ShelfBatchToolbarView: View {
         existingFileURLs.filter { Self.imageExtensions.contains($0.pathExtension.lowercased()) }
     }
 
+    private var existingPDFURLs: [URL] {
+        existingFileURLs.filter { $0.pathExtension.lowercased() == "pdf" }
+    }
+
     var body: some View {
         VStack(spacing: 4) {
             if let error = batchStore.lastError {
@@ -638,12 +819,12 @@ private struct ShelfBatchToolbarView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 9.5))
                         .foregroundStyle(DaozaiColors.green)
-                    Text("已导出 \(batchStore.lastExportedURLs.count) 项到「岛仔导出」")
+                    Text(vm.t("已导出 \(batchStore.lastExportedURLs.count) 项到「岛仔导出」", "Exported \(batchStore.lastExportedURLs.count) item(s) to Daozai Exports"))
                         .font(.system(size: 9.5, weight: .medium))
                         .foregroundStyle(palette.primaryText)
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    Button("在访达中显示") {
+                    Button(vm.t("在访达中显示", "Reveal")) {
                         NSWorkspace.shared.activateFileViewerSelecting(batchStore.lastExportedURLs)
                     }
                     .buttonStyle(.plain)
@@ -671,7 +852,7 @@ private struct ShelfBatchToolbarView: View {
                     HStack(spacing: 5) {
                         ProgressView()
                             .controlSize(.mini)
-                        Text("正在处理文件并导出…")
+                        Text(vm.t("正在处理文件并导出…", "Processing & exporting…"))
                             .font(.system(size: 10, weight: .medium))
                             .foregroundStyle(palette.secondaryText)
                     }
@@ -680,61 +861,77 @@ private struct ShelfBatchToolbarView: View {
                     .padding(.vertical, 3.5)
                     .background(Capsule().fill(palette.buttonBackground))
                 } else {
-                    ForEach(ShelfBatchOperation.allCases) { op in
-                        let hasImages = !existingImageURLs.isEmpty
-                        let enabled = op == .zipArchive ? !existingFileURLs.isEmpty : hasImages
-                        Button {
-                            trigger(op)
-                        } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: op.symbolName)
-                                    .font(.system(size: 9, weight: .semibold))
-                                Text(op.displayName)
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                    .lineLimit(1)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 4.5) {
+                            ForEach(ShelfBatchOperation.allCases) { op in
+                                let enabled: Bool = {
+                                    switch op {
+                                    case .zipArchive: return !existingFileURLs.isEmpty
+                                    case .mergePDF: return existingPDFURLs.count >= 2
+                                    default: return !existingImageURLs.isEmpty
+                                    }
+                                }()
+                                // Keep bar uncluttered: only display Merge PDF when PDFs exist
+                                if op != .mergePDF || !existingPDFURLs.isEmpty {
+                                    Button {
+                                        trigger(op)
+                                    } label: {
+                                        HStack(spacing: 2.5) {
+                                            Image(systemName: op.symbolName)
+                                                .font(.system(size: 8.5, weight: .semibold))
+                                            Text(op.displayName(english: vm.isEnglish))
+                                                .font(.system(size: 9, weight: .semibold))
+                                                .lineLimit(1)
+                                        }
+                                        .foregroundStyle(enabled ? palette.primaryText : palette.dimText)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 3.5)
+                                        .background(
+                                            Capsule().fill(
+                                                enabled ? palette.buttonBackground : palette.buttonBackground.opacity(0.45)
+                                            )
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(!enabled)
+                                    .help(helpText(for: op))
+                                }
                             }
-                            .foregroundStyle(enabled ? palette.primaryText : palette.dimText)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 3.5)
-                            .background(
-                                Capsule().fill(
-                                    enabled ? palette.buttonBackground : palette.buttonBackground.opacity(0.45)
-                                )
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(!enabled)
-                        .help(helpText(for: op))
-                    }
 
-                    if let extractableURL {
-                        Button {
-                            onExtractText(extractableURL)
-                        } label: {
-                            HStack(spacing: 3) {
-                                Image(systemName: ocrLoading ? "hourglass" : "text.viewfinder")
-                                    .font(.system(size: 9, weight: .semibold))
-                                Text("提文字")
-                                    .font(.system(size: 9.5, weight: .semibold))
-                                    .lineLimit(1)
+                            if let extractableURL {
+                                Button {
+                                    onExtractText(extractableURL)
+                                } label: {
+                                    HStack(spacing: 2.5) {
+                                        Image(systemName: ocrLoading ? "hourglass" : "text.viewfinder")
+                                            .font(.system(size: 8.5, weight: .semibold))
+                                        Text(vm.t("提文字", "OCR"))
+                                            .font(.system(size: 9, weight: .semibold))
+                                            .lineLimit(1)
+                                    }
+                                    .foregroundStyle(DaozaiColors.cyan)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 3.5)
+                                    .background(Capsule().fill(DaozaiColors.cyan.opacity(0.16)))
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(ocrLoading)
+                                .help(vm.t("本机 Vision OCR / PDFKit 离线提取图片或 PDF 文字并一键转待办", "On-device Vision OCR / PDF text extractor"))
                             }
-                            .foregroundStyle(DaozaiColors.cyan)
-                            .padding(.horizontal, 6.5)
-                            .padding(.vertical, 3.5)
-                            .background(Capsule().fill(DaozaiColors.cyan.opacity(0.16)))
                         }
-                        .buttonStyle(.plain)
-                        .disabled(ocrLoading)
-                        .help("本机 Vision OCR / PDFKit 离线提取图片或 PDF 文字并一键转待办")
                     }
-                    Spacer(minLength: 0)
                 }
             }
         }
     }
 
     private func trigger(_ op: ShelfBatchOperation) {
-        let targets = (op == .zipArchive) ? existingFileURLs : (existingImageURLs.isEmpty ? existingFileURLs : existingImageURLs)
+        let targets: [URL]
+        switch op {
+        case .zipArchive: targets = existingFileURLs
+        case .mergePDF: targets = existingPDFURLs
+        default: targets = existingImageURLs.isEmpty ? existingFileURLs : existingImageURLs
+        }
         guard !targets.isEmpty else { return }
         showExportBanner = false
         batchStore.runBatch(op, files: targets) { exported in
@@ -743,8 +940,8 @@ private struct ShelfBatchToolbarView: View {
             showExportBanner = true
             vm.showToast(IslandToast(
                 icon: op.symbolName,
-                title: "\(op.displayName) 完成",
-                detail: "已导出 \(exported.count) 项到「岛仔导出」",
+                title: "\(op.displayName(english: vm.isEnglish)) \(vm.t("完成", "Done"))",
+                detail: vm.t("已导出 \(exported.count) 项到「岛仔导出」", "Exported \(exported.count) item(s)"),
                 accentHex: "#A288FF",
                 duration: 2.6
             ))
@@ -753,10 +950,12 @@ private struct ShelfBatchToolbarView: View {
 
     private func helpText(for op: ShelfBatchOperation) -> String {
         switch op {
-        case .zipArchive: return "将置物架文件打包为 ZIP 并导出到「岛仔导出」"
-        case .compressJPEG: return "将图片压缩为 JPEG（质量 78%）并导出"
-        case .resizeHalfPNG: return "将图片长宽缩小 50% 导出为 PNG"
-        case .stitchVertical: return "将多张图片竖向拼接为一张长图"
+        case .zipArchive: return vm.t("将置物架文件打包为 ZIP 并导出到「岛仔导出」", "Bundle files into a ZIP archive")
+        case .compressJPEG: return vm.t("将图片压缩为 JPEG（质量 78%）并导出", "Compress images as JPEG (78%)")
+        case .convertToPNG: return vm.t("将 HEIC / WebP / JPG 等图片无损转为 PNG", "Convert HEIC/WebP/JPG to lossless PNG")
+        case .resizeHalfPNG: return vm.t("将图片长宽缩小 50% 导出为 PNG", "Resize images to 50% PNG")
+        case .stitchVertical: return vm.t("将多张图片竖向拼接为一张长图", "Stitch images vertically")
+        case .mergePDF: return vm.t("将 2 份以上 PDF 合并为单个 PDF 文件", "Merge 2+ PDF documents into one")
         }
     }
 }

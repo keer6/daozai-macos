@@ -248,7 +248,7 @@ public struct IslandRootView: View {
                                 .frame(width: 16, height: 11)
                         }
                         .buttonStyle(.plain)
-                        .help("切到音乐页")
+                        .help(viewModel.t("切到音乐页", "Open Music"))
                     }
 
                     Button {
@@ -261,7 +261,7 @@ public struct IslandRootView: View {
                             .background(Circle().fill(viewModel.keepAwakeActive ? DaozaiColors.yellow.opacity(0.20) : palette.buttonBackground.opacity(0.6)))
                     }
                     .buttonStyle(.plain)
-                    .help(viewModel.keepAwakeActive ? "关闭保持亮屏（防休眠）" : "开启保持亮屏（防休眠）")
+                    .help(viewModel.keepAwakeActive ? viewModel.t("关闭保持亮屏（防休眠）", "Disable Keep-Awake") : viewModel.t("开启保持亮屏（防休眠）", "Keep Display Awake"))
 
                     Button {
                         viewModel.isPinnedOpen.toggle()
@@ -273,7 +273,7 @@ public struct IslandRootView: View {
                             .background(Circle().fill(viewModel.isPinnedOpen ? DaozaiColors.blue.opacity(0.18) : palette.buttonBackground.opacity(0.6)))
                     }
                     .buttonStyle(.plain)
-                    .help(viewModel.isPinnedOpen ? "取消保持展开" : "保持展开")
+                    .help(viewModel.isPinnedOpen ? viewModel.t("取消保持展开", "Unpin Island") : viewModel.t("保持展开", "Pin Open"))
 
                     Button {
                         viewModel.openSettings()
@@ -284,7 +284,7 @@ public struct IslandRootView: View {
                             .frame(width: 20, height: 20)
                     }
                     .buttonStyle(.plain)
-                    .help("设置")
+                    .help(viewModel.t("设置", "Settings"))
                 }
             }
             .frame(height: notchActive ? max(32, viewModel.hardwareNotchHeight) : 26)
@@ -348,6 +348,7 @@ public struct IslandRootView: View {
                             palette: palette,
                             decimalPlaces: viewModel.settings.aiQuotaDecimalPlaces,
                             refreshMinutes: viewModel.settings.aiQuotaRefreshMinutes,
+                            isEnglish: viewModel.isEnglish,
                             onOpenSettings: { viewModel.openSettings() }
                         )
                     case .mail:
@@ -357,7 +358,8 @@ public struct IslandRootView: View {
                             isEditingInput: $viewModel.isEditingInput,
                             onCopyCode: { code in viewModel.copyVerificationCode(code) },
                             onOpenSettings: { viewModel.openSettings() },
-                            hideExpiredCodes: viewModel.settings.mailHideExpiredCodes
+                            hideExpiredCodes: viewModel.settings.mailHideExpiredCodes,
+                            isEnglish: viewModel.isEnglish
                         )
                     case .workbench:
                         WorkbenchPageView(vm: viewModel, palette: palette)

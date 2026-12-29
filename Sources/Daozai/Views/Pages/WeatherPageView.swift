@@ -48,20 +48,21 @@ public struct WeatherPageView: View {
         VStack(spacing: 8) {
             if vm.weatherLoading {
                 ProgressView().controlSize(.small)
-                Text("正在获取 \(vm.settings.weatherProvider == .qweather ? "和风天气" : "Open-Meteo") 天气…")
+                Text(vm.t("正在获取 \(vm.settings.weatherProvider == .qweather ? "和风天气" : "Open-Meteo") 天气…",
+                          "Loading \(vm.settings.weatherProvider == .qweather ? "QWeather" : "Open-Meteo")…"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(palette.secondaryText)
             } else {
                 Image(systemName: "cloud.sun")
                     .font(.system(size: 24))
                     .foregroundStyle(palette.dimText)
-                Text(vm.weatherError ?? "暂未获取天气")
+                Text(vm.weatherError ?? vm.t("暂未获取天气", "Weather unavailable"))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondaryText)
                     .multilineTextAlignment(.center)
                 providerSourceBadge
                 HStack(spacing: 8) {
-                    Button("刷新天气") { vm.refreshWeather() }
+                    Button(vm.t("刷新天气", "Refresh")) { vm.refreshWeather() }
                         .buttonStyle(.plain)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
@@ -69,7 +70,7 @@ public struct WeatherPageView: View {
                         .padding(.vertical, 4)
                         .background(Capsule().fill(DaozaiColors.blue))
 
-                    Button("切换城市") {
+                    Button(vm.t("切换城市", "City")) {
                         showCitySwitcher = true
                     }
                     .buttonStyle(.plain)
@@ -159,14 +160,14 @@ public struct WeatherPageView: View {
                                 }
                             }
                             .buttonStyle(.plain)
-                            .help("点击快速切换或添加城市")
+                            .help(vm.t("点击快速切换或添加城市", "Switch or add city"))
 
                             Button { vm.refreshWeather() } label: {
                                 Image(systemName: vm.weatherLoading ? "hourglass" : "arrow.clockwise")
                                     .font(.system(size: 9))
                             }
                             .buttonStyle(.plain)
-                            .help("刷新天气")
+                            .help(vm.t("刷新天气", "Refresh weather"))
                         }
                         .foregroundStyle(w.isStale ? DaozaiColors.orange : palette.secondaryText)
 
@@ -178,18 +179,18 @@ public struct WeatherPageView: View {
                 // 2x2 Detail Pills (Sun card clickable for Solar Arc!)
                 VStack(spacing: 5) {
                     HStack(spacing: 5) {
-                        metricCard(icon: "thermometer.medium", iconColor: DaozaiColors.orange, title: "体感", value: "\(Int(round(w.apparentTemperature)))°")
-                        metricCard(icon: "drop.fill", iconColor: DaozaiColors.blue, title: "湿度", value: "\(w.humidity)%")
+                        metricCard(icon: "thermometer.medium", iconColor: DaozaiColors.orange, title: vm.t("体感", "Feels"), value: "\(Int(round(w.apparentTemperature)))°")
+                        metricCard(icon: "drop.fill", iconColor: DaozaiColors.blue, title: vm.t("湿度", "Humidity"), value: "\(w.humidity)%")
                     }
                     HStack(spacing: 5) {
-                        metricCard(icon: "wind", iconColor: DaozaiColors.cyan, title: "风速", value: "\(Int(round(w.windSpeedKmh))) km/h")
+                        metricCard(icon: "wind", iconColor: DaozaiColors.cyan, title: vm.t("风速", "Wind"), value: "\(Int(round(w.windSpeedKmh))) km/h")
                         Button {
                             showSolarArc = true
                         } label: {
                             sunCard(sunrise: w.sunriseText, sunset: w.sunsetText)
                         }
                         .buttonStyle(.plain)
-                        .help("点击查看日出日落太阳弧线")
+                        .help(vm.t("点击查看日出日落太阳弧线", "View Sunrise/Sunset Solar Arc"))
                     }
                 }
                 .frame(maxWidth: .infinity)
@@ -254,7 +255,7 @@ public struct WeatherPageView: View {
                     HStack(spacing: 3) {
                         Image(systemName: "chevron.left")
                             .font(.system(size: 9, weight: .bold))
-                        Text("七日预报")
+                        Text(vm.t("七日预报", "7-Day"))
                             .font(.system(size: 10.5, weight: .semibold))
                     }
                     .foregroundStyle(palette.primaryText)
@@ -268,7 +269,7 @@ public struct WeatherPageView: View {
                     Image(systemName: "sun.and.horizon.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(DaozaiColors.yellow)
-                    Text("\(w.cityName) · 日出日落太阳轨迹")
+                    Text(vm.t("\(w.cityName) · 日出日落太阳轨迹", "\(w.cityName) · Solar Arc"))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(palette.primaryText)
                 }
@@ -294,7 +295,7 @@ public struct WeatherPageView: View {
                     Image(systemName: "sunrise.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(DaozaiColors.yellow)
-                    Text("日出 \(w.sunriseText)")
+                    Text("\(vm.t("日出", "Rise")) \(w.sunriseText)")
                         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                         .foregroundStyle(palette.primaryText)
                 }
@@ -307,7 +308,7 @@ public struct WeatherPageView: View {
                     Image(systemName: "sunset.fill")
                         .font(.system(size: 11))
                         .foregroundStyle(DaozaiColors.orange)
-                    Text("日落 \(w.sunsetText)")
+                    Text("\(vm.t("日落", "Set")) \(w.sunsetText)")
                         .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
                         .foregroundStyle(palette.primaryText)
                 }
@@ -325,7 +326,7 @@ public struct WeatherPageView: View {
                 Image(systemName: "mappin.and.ellipse")
                     .font(.system(size: 11))
                     .foregroundStyle(DaozaiColors.cyan)
-                Text("快速切换天气城市")
+                Text(vm.t("快速切换天气城市", "Switch Weather City"))
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(palette.primaryText)
                 Spacer()
@@ -344,7 +345,7 @@ public struct WeatherPageView: View {
 
             // Add new city input row
             HStack(spacing: 6) {
-                TextField("输入城市名（如 北京、Tokyo）", text: $newCityDraft, onEditingChanged: { editing in
+                TextField(vm.t("输入城市名（如 北京、Tokyo）", "City name (e.g. Tokyo, London)"), text: $newCityDraft, onEditingChanged: { editing in
                     vm.isEditingInput = editing
                 })
                 .textFieldStyle(.roundedBorder)
@@ -353,7 +354,7 @@ public struct WeatherPageView: View {
                     submitNewCity()
                 }
 
-                Button("添加并切换") {
+                Button(vm.t("添加并切换", "Add & Switch")) {
                     submitNewCity()
                 }
                 .buttonStyle(.plain)
@@ -367,7 +368,7 @@ public struct WeatherPageView: View {
             // Saved cities chips + Auto-locate chip
             ScrollView(.vertical, showsIndicators: false) {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 84), spacing: 6)], alignment: .leading, spacing: 6) {
-                    cityChip(label: "自动定位", query: "", removable: false)
+                    cityChip(label: vm.t("自动定位", "Auto Locate"), query: "", removable: false)
                     ForEach(vm.settings.savedWeatherCities, id: \.self) { city in
                         cityChip(label: city, query: city, removable: true)
                     }
@@ -459,10 +460,10 @@ public struct WeatherPageView: View {
                 .foregroundStyle(DaozaiColors.yellow)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 1) {
-                Text("日出 \(sunrise)")
+                Text("\(vm.t("日出", "Rise")) \(sunrise)")
                     .font(.system(size: 9.5, design: .monospaced))
                     .foregroundStyle(palette.secondaryText)
-                Text("日落 \(sunset)")
+                Text("\(vm.t("日落", "Set")) \(sunset)")
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(palette.primaryText)
             }

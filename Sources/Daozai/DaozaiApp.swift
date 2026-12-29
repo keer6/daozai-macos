@@ -96,6 +96,13 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         return true
     }
 
+    /// Handles external `daozai://` URL scheme commands from CLI, Raycast, Alfred, Shortcuts, or AI agent hooks.
+    public func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls {
+            viewModel?.handleIncomingURL(url)
+        }
+    }
+
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }

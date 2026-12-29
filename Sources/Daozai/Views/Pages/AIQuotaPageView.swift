@@ -6,7 +6,10 @@ public struct AIQuotaPageView: View {
     private let palette: SkinPalette
     private let decimalPlaces: Int
     private let refreshMinutes: Int
+    private let isEnglish: Bool
     private let onOpenSettings: () -> Void
+
+    private func t(_ zh: String, _ en: String) -> String { isEnglish ? en : zh }
 
     private static let timeFmt: DateFormatter = {
         let f = DateFormatter()
@@ -24,12 +27,14 @@ public struct AIQuotaPageView: View {
         palette: SkinPalette,
         decimalPlaces: Int = 2,
         refreshMinutes: Int = 5,
+        isEnglish: Bool = false,
         onOpenSettings: @escaping () -> Void = {}
     ) {
         self.store = store
         self.palette = palette
         self.decimalPlaces = decimalPlaces
         self.refreshMinutes = refreshMinutes
+        self.isEnglish = isEnglish
         self.onOpenSettings = onOpenSettings
     }
 
@@ -122,7 +127,7 @@ public struct AIQuotaPageView: View {
                             .background(Circle().fill(account.pinned ? DaozaiColors.yellow.opacity(0.18) : palette.buttonBackground))
                     }
                     .buttonStyle(.plain)
-                    .help(account.pinned ? "已固定为常驻摘要账号" : "固定到收起状态摘要")
+                    .help(account.pinned ? t("已固定为常驻摘要账号", "Pinned to collapsed bar") : t("固定到收起状态摘要", "Pin to collapsed bar"))
                 }
 
                 Button {
@@ -147,7 +152,7 @@ public struct AIQuotaPageView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(store.isRefreshing)
-                .help("刷新当前额度")
+                .help(t("刷新当前额度", "Refresh Quota"))
 
                 Button(action: onOpenSettings) {
                     Image(systemName: "slider.horizontal.3")
@@ -157,7 +162,7 @@ public struct AIQuotaPageView: View {
                         .background(Circle().fill(palette.buttonBackground))
                 }
                 .buttonStyle(.plain)
-                .help("在设置中管理 AI 额度账号")
+                .help(t("在设置中管理 AI 额度账号", "Manage AI Quota Accounts"))
             }
         }
     }
@@ -197,7 +202,7 @@ public struct AIQuotaPageView: View {
                         }
 
                         if snapshot.windows.isEmpty && snapshot.extraWindows.isEmpty && snapshot.balances.isEmpty {
-                            Text("暂未返回可展示的额度数据")
+                            Text(t("暂未返回可展示的额度数据", "No quota metrics returned"))
                                 .font(.system(size: 11))
                                 .foregroundStyle(palette.secondaryText)
                                 .frame(maxWidth: .infinity, minHeight: 72)
@@ -230,7 +235,7 @@ public struct AIQuotaPageView: View {
             }
 
             if snapshot.isAvailable == false {
-                Text("余额不足")
+                Text(t("余额不足", "Exhausted"))
                     .font(.system(size: 9.5, weight: .semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)
@@ -239,7 +244,7 @@ public struct AIQuotaPageView: View {
             }
 
             if let expiresAt = snapshot.expiresAt {
-                Text("到期 \(shortDateText(expiresAt))")
+                Text("\(t("到期", "Exp")) \(shortDateText(expiresAt))")
                     .font(.system(size: 9.5))
                     .foregroundStyle(palette.dimText)
             }
@@ -247,7 +252,7 @@ public struct AIQuotaPageView: View {
             Spacer(minLength: 4)
 
             if snapshot.isStale(refreshMinutes: refreshMinutes) {
-                Text("数据较旧")
+                Text(t("数据较旧", "Stale"))
                     .font(.system(size: 8.5, weight: .semibold))
                     .foregroundStyle(DaozaiColors.orange)
                     .padding(.horizontal, 5)
@@ -255,7 +260,7 @@ public struct AIQuotaPageView: View {
                     .background(Capsule().fill(DaozaiColors.orange.opacity(0.16)))
             }
 
-            Text("更新 \(shortTimeText(snapshot.updatedAt))")
+            Text("\(t("更新", "Updated")) \(shortTimeText(snapshot.updatedAt))")
                 .font(.system(size: 9.5, design: .monospaced))
                 .foregroundStyle(palette.dimText)
         }
@@ -314,7 +319,7 @@ public struct AIQuotaPageView: View {
                         .foregroundStyle(meterColor)
                         .lineLimit(1)
                 } else {
-                    Text("剩余 \(window.valueText)")
+                    Text("\(t("剩余", "Left")) \(window.valueText)")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(meterColor)
                         .lineLimit(1)
@@ -326,7 +331,7 @@ public struct AIQuotaPageView: View {
                         .foregroundStyle(palette.dimText)
                         .lineLimit(1)
                 } else {
-                    Text("重置时间未知")
+                    Text(t("重置时间未知", "Reset unknown"))
                         .font(.system(size: 9.5))
                         .foregroundStyle(palette.dimText)
                         .lineLimit(1)
@@ -396,7 +401,7 @@ public struct AIQuotaPageView: View {
                     .foregroundStyle(palette.secondaryText)
 
                 if balance.unlimited {
-                    Text("无限额度")
+                    Text(t("无限额度", "Unlimited"))
                         .font(.system(size: 10, weight: .bold))
                         .foregroundStyle(DaozaiColors.green)
                         .padding(.horizontal, 7)
@@ -429,12 +434,12 @@ public struct AIQuotaPageView: View {
 
             HStack(spacing: 10) {
                 if let used = balance.used {
-                    Text("已用 \(formatBalanceValue(used, balance: balance))")
+                    Text("\(t("已用", "Used")) \(formatBalanceValue(used, balance: balance))")
                         .font(.system(size: 9.5, design: .rounded))
                         .foregroundStyle(palette.dimText)
                 }
                 if let limit = balance.limit, limit > 0, !balance.unlimited {
-                    Text("总额 \(formatBalanceValue(limit, balance: balance))")
+                    Text("\(t("总额", "Total")) \(formatBalanceValue(limit, balance: balance))")
                         .font(.system(size: 9.5, design: .rounded))
                         .foregroundStyle(palette.dimText)
                 }
@@ -460,7 +465,7 @@ public struct AIQuotaPageView: View {
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            Button("重试") {
+            Button(t("重试", "Retry")) {
                 store.refresh(accountID: account.id)
             }
             .buttonStyle(.plain)
@@ -486,7 +491,7 @@ public struct AIQuotaPageView: View {
         VStack(spacing: 7) {
             if store.isRefreshing {
                 ProgressView().controlSize(.small)
-                Text("正在查询 \(account.alias) 额度…")
+                Text(t("正在查询 \(account.alias) 额度…", "Checking \(account.alias) quota…"))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondaryText)
             } else if account.provider == .claudeCode {
@@ -495,10 +500,10 @@ public struct AIQuotaPageView: View {
                 Image(systemName: "sparkles")
                     .font(.system(size: 18))
                     .foregroundStyle(accent)
-                Text("等待刷新 \(account.alias) 额度")
+                Text(t("等待刷新 \(account.alias) 额度", "Waiting to refresh \(account.alias)"))
                     .font(.system(size: 11))
                     .foregroundStyle(palette.secondaryText)
-                Button("立即查询") {
+                Button(t("立即查询", "Refresh Now")) {
                     store.refresh(accountID: account.id)
                 }
                 .buttonStyle(.plain)
@@ -519,16 +524,18 @@ public struct AIQuotaPageView: View {
             Image(systemName: "doc.text.magnifyingglass")
                 .font(.system(size: 18))
                 .foregroundStyle(DaozaiColors.orange)
-            Text("未检测到 Claude Code 本地用量文件（~/.claude/daozai-usage.json）")
+            Text(t("未检测到 Claude Code 本地用量文件（~/.claude/daozai-usage.json）",
+                   "Local Claude Code file not found (~/.claude/daozai-usage.json)"))
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(palette.primaryText)
                 .multilineTextAlignment(.center)
-            Text("岛仔采用纯本地只读方式读取该文件（不发起任何 Claude 网络请求），请先配置本地用量导出或等待下次对话生成。")
+            Text(t("岛仔采用纯本地只读方式读取该文件（不发起任何 Claude 网络请求），请先配置本地用量导出或等待下次对话生成。",
+                   "Daozai reads this local file read-only without any Claude network requests."))
                 .font(.system(size: 10))
                 .foregroundStyle(palette.secondaryText)
                 .multilineTextAlignment(.center)
             HStack(spacing: 8) {
-                Button("重新检测") {
+                Button(t("重新检测", "Re-scan")) {
                     _ = store.discoverLocalCLIs()
                     store.refreshAll()
                 }
@@ -539,7 +546,7 @@ public struct AIQuotaPageView: View {
                 .padding(.vertical, 4)
                 .background(Capsule().fill(DaozaiColors.orange))
 
-                Button("前往设置", action: onOpenSettings)
+                Button(t("前往设置", "Settings"), action: onOpenSettings)
                     .buttonStyle(.plain)
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(palette.primaryText)
@@ -559,11 +566,12 @@ public struct AIQuotaPageView: View {
                 .font(.system(size: 22))
                 .foregroundStyle(DaozaiColors.purple)
 
-            Text("暂未配置 AI 额度账号")
+            Text(t("暂未配置 AI 额度账号", "No AI Quota Accounts"))
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(palette.primaryText)
 
-            Text("支持扫描本机 Codex / Kimi / Kiro / Claude Code（~/.claude/daozai-usage.json），或在设置中添加 DeepSeek / GLM / MiniMax / 中转站 API Key")
+            Text(t("支持扫描本机 Codex / Kimi / Kiro / Claude Code（~/.claude/daozai-usage.json），或在设置中添加 DeepSeek / GLM / MiniMax / 中转站 API Key",
+                   "Scan local Codex / Kimi / Kiro / Claude Code CLIs, or add DeepSeek / GLM / MiniMax / Relay API keys in Settings"))
                 .font(.system(size: 10))
                 .foregroundStyle(palette.secondaryText)
                 .multilineTextAlignment(.center)
@@ -573,7 +581,7 @@ public struct AIQuotaPageView: View {
                 Button {
                     _ = store.discoverLocalCLIs()
                 } label: {
-                    Label("扫描本机 CLI", systemImage: "magnifyingglass")
+                    Label(t("扫描本机 CLI", "Scan Local CLIs"), systemImage: "magnifyingglass")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
@@ -583,7 +591,7 @@ public struct AIQuotaPageView: View {
                 .buttonStyle(.plain)
 
                 Button(action: onOpenSettings) {
-                    Label("在设置中添加", systemImage: "plus.circle")
+                    Label(t("在设置中添加", "Add in Settings"), systemImage: "plus.circle")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(palette.primaryText)
                         .padding(.horizontal, 10)
@@ -631,23 +639,23 @@ public struct AIQuotaPageView: View {
     private func resetCountdownText(to date: Date, from now: Date) -> String {
         let diff = Int(date.timeIntervalSince(now))
         if diff <= 0 {
-            return "即将重置"
+            return t("即将重置", "Resetting soon")
         }
         let days = diff / 86_400
         let hours = (diff % 86_400) / 3_600
         let mins = (diff % 3_600) / 60
         if days > 0 {
-            return "\(days)天\(hours)h 后重置"
+            return isEnglish ? "Resets in \(days)d \(hours)h" : "\(days)天\(hours)h 后重置"
         }
         if hours > 0 {
-            return "\(hours)h \(mins)m 后重置"
+            return isEnglish ? "Resets in \(hours)h \(mins)m" : "\(hours)h \(mins)m 后重置"
         }
-        return "\(max(1, mins)) 分钟后重置"
+        return isEnglish ? "Resets in \(max(1, mins))m" : "\(max(1, mins)) 分钟后重置"
     }
 
     private func balancePrimaryText(_ balance: AIQuotaBalance) -> String {
         guard balance.isDisplayable, let remaining = balance.remaining else {
-            return balance.scope == .subscription ? "额度暂不可查询" : "余额暂不可查询"
+            return balance.scope == .subscription ? t("额度暂不可查询", "Quota unavailable") : t("余额暂不可查询", "Balance unavailable")
         }
         if !balance.currencySymbol.isEmpty {
             return balance.fullGroupedCurrencyText(remaining, decimalPlaces: decimalPlaces)

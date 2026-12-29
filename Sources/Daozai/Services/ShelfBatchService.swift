@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import CoreGraphics
 import ImageIO
+import PDFKit
 import UniformTypeIdentifiers
 import Darwin
 import DaozaiCore
@@ -9,17 +10,25 @@ import DaozaiCore
 public enum ShelfBatchOperation: String, CaseIterable, Identifiable, Sendable {
     case zipArchive
     case compressJPEG
+    case convertToPNG
     case resizeHalfPNG
     case stitchVertical
+    case mergePDF
 
     public var id: String { rawValue }
 
     public var displayName: String {
+        displayName(english: false)
+    }
+
+    public func displayName(english: Bool) -> String {
         switch self {
-        case .zipArchive: return "打包 ZIP"
-        case .compressJPEG: return "压缩 JPEG"
-        case .resizeHalfPNG: return "缩小 50%"
-        case .stitchVertical: return "拼长图"
+        case .zipArchive: return english ? "ZIP" : "打包 ZIP"
+        case .compressJPEG: return english ? "JPEG" : "压缩 JPG"
+        case .convertToPNG: return english ? "To PNG" : "转 PNG"
+        case .resizeHalfPNG: return english ? "50% Size" : "缩小 50%"
+        case .stitchVertical: return english ? "Stitch" : "拼长图"
+        case .mergePDF: return english ? "Merge PDF" : "合 PDF"
         }
     }
 
@@ -27,8 +36,10 @@ public enum ShelfBatchOperation: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .zipArchive: return "doc.zipper"
         case .compressJPEG: return "photo.badge.arrow.down"
+        case .convertToPNG: return "photo"
         case .resizeHalfPNG: return "arrow.down.right.and.arrow.up.left"
         case .stitchVertical: return "rectangle.split.1x2"
+        case .mergePDF: return "doc.on.doc.fill"
         }
     }
 }
@@ -165,6 +176,25 @@ public final class ShelfBatchStore: ObservableObject {
             }
             return published
 
+        case .convertToPNG:
+            var pending: [(partURL: URL, desiredName: String)] = []
+            defer {
+                for item in pending {
+                    try? fm.removeItem(at: item.partURL)
+                }
+            }
+            for file in files {
+                let image = try loadOrientedCGImage(from: file)
+                let partURL = makePartURL(in: outputDir, extension: "png")
+                try writeCGImage(image, to: partURL, utType: UTType.png)
+                pending.append((partURL, "\(safeStem(for: file)).png"))
+            }
+            var published: [URL] = []
+            for item in pending {
+                published.append(try publishAtomically(partURL: item.partURL, desiredName: item.desiredName, in: outputDir))
+            }
+            return published
+
         case .resizeHalfPNG:
             var pending: [(partURL: URL, desiredName: String)] = []
             defer {
@@ -189,6 +219,32 @@ public final class ShelfBatchStore: ObservableObject {
             defer { try? fm.removeItem(at: partURL) }
             try writeVerticalStitchPNG(files: files, to: partURL)
             let targetName = "\(safeStem(for: files[0]))-长图.png"
+            let published = try publishAtomically(partURL: partURL, desiredName: targetName, in: outputDir)
+            return [published]
+
+        case .mergePDF:
+            guard files.count >= 2 else {
+                throw ShelfBatchError.exportFailed("合并 PDF 需要至少 2 份 PDF 文件")
+            }
+            let partURL = makePartURL(in: outputDir, extension: "pdf")
+            defer { try? fm.removeItem(at: partURL) }
+            let merged = PDFDocument()
+            var insertIndex = 0
+            for file in files {
+                guard let doc = PDFDocument(url: file) else {
+                    throw ShelfBatchError.exportFailed("无法读取 PDF：\(file.lastPathComponent)")
+                }
+                for p in 0..<doc.pageCount {
+                    if let page = doc.page(at: p) {
+                        merged.insert(page, at: insertIndex)
+                        insertIndex += 1
+                    }
+                }
+            }
+            guard insertIndex > 0, merged.write(to: partURL) else {
+                throw ShelfBatchError.exportFailed("写出合并后的 PDF 失败")
+            }
+            let targetName = "\(safeStem(for: files[0]))-合并.pdf"
             let published = try publishAtomically(partURL: partURL, desiredName: targetName, in: outputDir)
             return [published]
         }
