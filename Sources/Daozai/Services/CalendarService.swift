@@ -11,11 +11,37 @@ public final class CalendarService {
 
     public private(set) var authorizationGranted: Bool = false
     public private(set) var localEvents: [LocalCalendarEvent] = []
+    public private(set) var subscribedEvents: [CalendarEventItem] = []
 
     public init() {
         localEvents = DaozaiStorage.load([LocalCalendarEvent].self, from: localFile) ?? []
         let status = EKEventStore.authorizationStatus(for: .event)
         authorizationGranted = (status == .fullAccess)
+    }
+
+    /// Asynchronously fetches enabled HTTPS `.ics` calendar subscriptions (capped at 2 MiB per feed).
+    public func refreshICSSubscriptions(_ subscriptions: [ICSSubscription]) async {
+        let enabled = subscriptions.filter(\.enabled)
+        guard !enabled.isEmpty else {
+            subscribedEvents = []
+            return
+        }
+        var collected: [CalendarEventItem] = []
+        for sub in enabled {
+            guard let url = ICSParser.validateSubscriptionURL(sub.urlString) else { continue }
+            var req = URLRequest(url: url, timeoutInterval: 10)
+            req.setValue("DaozaiMac/1.0", forHTTPHeaderField: "User-Agent")
+            guard let (data, resp) = try? await URLSession.shared.data(for: req),
+                  let http = resp as? HTTPURLResponse,
+                  (200...299).contains(http.statusCode),
+                  data.count <= 2 * 1024 * 1024,
+                  let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+            else { continue }
+
+            let parsed = ICSParser.parse(text, calendarName: sub.name, colorHex: sub.colorHex)
+            collected.append(contentsOf: parsed)
+        }
+        subscribedEvents = collected
     }
 
     public func requestSystemCalendarAccess() async -> Bool {
@@ -43,6 +69,8 @@ public final class CalendarService {
         var combined: [CalendarEventItem] = localEvents
             .filter { $0.endDate >= start && $0.startDate <= end }
             .map { $0.toEventItem() }
+
+        combined.append(contentsOf: subscribedEvents.filter { $0.endDate >= start && $0.startDate <= end })
 
         if authorizationGranted {
             let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)

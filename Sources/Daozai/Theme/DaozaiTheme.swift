@@ -39,6 +39,8 @@ public enum DaozaiColors {
         case .wireless: return cyan
         case .aiQuota: return purple
         case .mail: return blue
+        case .workbench: return yellow
+        case .toolbox: return cyan
         }
     }
 }

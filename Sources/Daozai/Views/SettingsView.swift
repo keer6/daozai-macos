@@ -21,6 +21,12 @@ public struct SettingsView: View {
     @State private var qweatherTesting: Bool = false
     @State private var qweatherUsage: Int = WeatherService.qweatherMonthlyUsage()
 
+    // ICS subscription drafts & backup status
+    @State private var icsNameDraft: String = ""
+    @State private var icsURLDraft: String = ""
+    @State private var icsStatusText: String? = nil
+    @State private var backupStatusText: String? = nil
+
     public enum SettingsTab: String, CaseIterable, Identifiable {
         case appearance = "停靠与外观"
         case pages = "页面与常驻"
@@ -32,6 +38,20 @@ public struct SettingsView: View {
         case about = "关于岛仔"
 
         public var id: String { rawValue }
+
+        public func localizedTitle(english: Bool) -> String {
+            guard english else { return rawValue }
+            switch self {
+            case .appearance: return "Appearance"
+            case .pages: return "Modules & Bar"
+            case .aiQuota: return "AI Quota"
+            case .mail: return "Mail & OTP"
+            case .daily: return "Focus & Calendar"
+            case .weatherMusic: return "Weather & Lyrics"
+            case .diagnostics: return "Permissions"
+            case .about: return "About & Updates"
+            }
+        }
 
         public var icon: String {
             switch self {
@@ -157,7 +177,7 @@ public struct SettingsView: View {
                                         Image(systemName: tab.icon)
                                             .font(.system(size: 12.5))
                                             .frame(width: 18)
-                                        Text(tab.rawValue)
+                                        Text(tab.localizedTitle(english: vm.isEnglish))
                                             .font(.system(size: 12.5, weight: selectedTab == tab ? .semibold : .regular))
                                         Spacer()
                                     }
@@ -312,7 +332,19 @@ public struct SettingsView: View {
             Divider()
 
             HStack {
-                Text("小岛形态")
+                Text(vm.t("界面语言", "Interface Language"))
+                Spacer()
+                Picker("", selection: $vm.settings.language) {
+                    ForEach(AppLanguage.allCases) { lang in
+                        Text(lang.displayName(english: vm.isEnglish)).tag(lang)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 240)
+            }
+
+            HStack {
+                Text(vm.t("小岛形态", "Island Shape"))
                 Spacer()
                 Picker("", selection: $vm.settings.form) {
                     ForEach(IslandForm.allCases) { form in
@@ -600,7 +632,23 @@ public struct SettingsView: View {
                     Toggle("常驻显示当前天气", isOn: $vm.settings.showResidentWeather)
                     Toggle("常驻显示 AI 额度摘要", isOn: $vm.settings.showResidentAIQuota)
                     Toggle("常驻显示未读邮件角标", isOn: $vm.settings.showResidentMailBadge)
-                    Toggle("常驻显示 CPU 占用", isOn: $vm.settings.showResidentPerformance)
+                    Toggle("常驻显示系统性能指标", isOn: $vm.settings.showResidentPerformance)
+                    if vm.settings.showResidentPerformance {
+                        HStack {
+                            Text(vm.t("收起栏性能指标类型", "Collapsed Metric"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Picker("", selection: $vm.settings.residentPerfMetric) {
+                                ForEach(ResidentPerfMetric.allCases) { m in
+                                    Text(m.displayName(english: vm.isEnglish)).tag(m)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 280)
+                        }
+                        .padding(.leading, 14)
+                    }
                     Toggle("常驻显示蓝牙外设电量（收起态）", isOn: $vm.settings.showResidentBluetooth)
                     Toggle("播放音乐时显示岛上单行歌词", isOn: $vm.settings.showIslandLyrics)
                     Divider()
@@ -778,6 +826,76 @@ public struct SettingsView: View {
                     Text("支持截图缩略图预览与一键复贴；检测到 4–8 位验证码时在小岛顶部弹窗提示。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+                .padding(6)
+            }
+
+            GroupBox("ICS 日历订阅（飞书 / 钉钉 / Google / 节假日 .ics）") {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        TextField("名称（如 飞书日程）", text: $icsNameDraft)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 130)
+                        TextField("https:// 或 webcal:// 订阅链接", text: $icsURLDraft)
+                            .textFieldStyle(.roundedBorder)
+                        Button("添加") {
+                            if vm.addICSSubscription(name: icsNameDraft, urlString: icsURLDraft) {
+                                icsNameDraft = ""
+                                icsURLDraft = ""
+                                icsStatusText = "已添加并开始同步订阅日历"
+                            } else {
+                                icsStatusText = "请输入有效的 HTTPS 或 webcal:// 链接"
+                            }
+                        }
+                        .controlSize(.small)
+                        .disabled(icsURLDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+
+                    if let icsStatusText {
+                        Text(icsStatusText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if !vm.settings.icsSubscriptions.isEmpty {
+                        Divider()
+                        ForEach(vm.settings.icsSubscriptions) { sub in
+                            HStack(spacing: 8) {
+                                Circle()
+                                    .fill(DaozaiColors.fromHex(sub.colorHex))
+                                    .frame(width: 7, height: 7)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(sub.name)
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Text(sub.urlString)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                Toggle("", isOn: Binding(
+                                    get: { sub.enabled },
+                                    set: { _ in vm.toggleICSSubscription(id: sub.id) }
+                                ))
+                                .labelsHidden()
+                                Button(role: .destructive) {
+                                    vm.removeICSSubscription(id: sub.id)
+                                } label: {
+                                    Image(systemName: "trash")
+                                        .foregroundStyle(DaozaiColors.redTop)
+                                }
+                                .buttonStyle(.borderless)
+                            }
+                        }
+                        HStack {
+                            Button(vm.icsSyncing ? "同步中…" : "立即刷新全部订阅") {
+                                vm.refreshICSSubscriptions()
+                            }
+                            .controlSize(.small)
+                            .disabled(vm.icsSyncing)
+                            Spacer()
+                        }
+                    }
                 }
                 .padding(6)
             }
@@ -1084,9 +1202,15 @@ public struct SettingsView: View {
                                 .font(.caption.bold())
                                 .foregroundStyle(DaozaiColors.green)
                             Spacer()
+                            if info.zipDownloadURL != nil && info.checksumsURL != nil {
+                                Button("一键校验更新") {
+                                    vm.installAvailableUpdate(info)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                            }
                             if let dmg = info.dmgDownloadURL, let url = URL(string: dmg) {
-                                Button("下载新版 DMG") { NSWorkspace.shared.open(url) }
-                                    .buttonStyle(.borderedProminent)
+                                Button("下载 DMG") { NSWorkspace.shared.open(url) }
                                     .controlSize(.small)
                             }
                             if let url = URL(string: info.htmlURL) {
@@ -1099,6 +1223,56 @@ public struct SettingsView: View {
                                 .foregroundStyle(DaozaiColors.orange)
                         }
                     }
+
+                    switch vm.updateInstallStatus {
+                    case .idle:
+                        EmptyView()
+                    case .downloading(let msg):
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text(msg).font(.caption).foregroundStyle(.secondary)
+                        }
+                    case .verifying:
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("正在校验 SHA-256 完整性摘要…").font(.caption).foregroundStyle(DaozaiColors.blue)
+                        }
+                    case .installing:
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.small)
+                            Text("校验通过，正在备份旧版并重启至新版本…").font(.caption).foregroundStyle(DaozaiColors.green)
+                        }
+                    case .failed(let msg):
+                        Text(msg)
+                            .font(.caption)
+                            .foregroundStyle(DaozaiColors.orange)
+                    }
+                }
+                .padding(6)
+            }
+
+            GroupBox(vm.t("配置备份与引导", "Config Backup & Onboarding")) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        Button(vm.t("导出配置备份…", "Export Backup…")) {
+                            backupStatusText = vm.exportBackupToFile()
+                        }
+                        Button(vm.t("导入配置恢复…", "Import Backup…")) {
+                            backupStatusText = vm.importBackupFromFile()
+                        }
+                        Button(vm.t("重新打开新手引导", "Open Welcome Guide")) {
+                            vm.openOnboarding()
+                        }
+                    }
+                    if let backupStatusText {
+                        Text(backupStatusText)
+                            .font(.caption)
+                            .foregroundStyle(DaozaiColors.green)
+                    }
+                    Text(vm.t("导出文件包含外观设置、模块排序、待办、随手便签、ICS 订阅与本机日程；所有钥匙串密钥与邮件正文绝不导出。",
+                              "Backup includes settings, module order, todos, notes, ICS feeds, and local events. Keychain secrets are never exported."))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(6)
             }

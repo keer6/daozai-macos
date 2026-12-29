@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import AppKit
 import Combine
+import UniformTypeIdentifiers
 @preconcurrency import UserNotifications
 import DaozaiCore
 
@@ -52,6 +53,7 @@ public final class DaozaiViewModel: ObservableObject {
     @Published public var didAutoExpandForDrag: Bool = false
     @Published public var keepAwakeActive: Bool = false
     @Published public var updateStatus: UpdateCheckStatus = .idle
+    @Published public var updateInstallStatus: UpdateInstallStatus = .idle
     @Published public var isEditingInput: Bool = false {
         didSet {
             onKeyFocusChanged?(isEditingInput)
@@ -151,12 +153,22 @@ public final class DaozaiViewModel: ObservableObject {
 
     // MARK: - Messenger Dock Unread & Privacy Indicators
     @Published public var unreadBadges: [MessengerUnreadBadge] = []
+    @Published public var snoozedBadgeLabels: [MessengerKind: String] = [:]
+    @Published public var todayMutedMessengers: Set<MessengerKind> = []
     @Published public var accessibilityTrusted: Bool = false
     @Published public var cameraInUse: Bool = false
     @Published public var microphoneInUse: Bool = false
     @Published public var screenLocked: Bool = false {
         didSet { updateFrameTimerRateIfNeeded() }
     }
+
+    // MARK: - v1.0.0 Workbench & Toolbox State
+    @Published public var quickNotes: [QuickNoteItem] = []
+    @Published public var quickTimers: [QuickTimerItem] = []
+    @Published public var pickedColors: [PickedColorRecord] = []
+    @Published public var workbenchSubTab: Int = 0 // 0 = command/report, 1 = notes
+    @Published public var toolboxSubTab: Int = 0   // 0 = timers, 1 = world clock, 2 = color picker
+    @Published public var icsSyncing: Bool = false
 
     // MARK: - Feature Sub-Stores (M2)
     public let aiQuotaStore: AIQuotaStore
@@ -181,6 +193,27 @@ public final class DaozaiViewModel: ObservableObject {
     public var onSettingsChanged: (() -> Void)?
     public var onKeyFocusChanged: ((Bool) -> Void)?
     public var onOpenSettings: (() -> Void)?
+    public var onOpenOnboarding: (() -> Void)?
+
+    public var isEnglish: Bool {
+        settings.language.resolvedIsEnglish
+    }
+
+    public func t(_ zh: String, _ en: String) -> String {
+        isEnglish ? en : zh
+    }
+
+    public var visibleUnreadBadges: [MessengerUnreadBadge] {
+        unreadBadges.filter { badge in
+            if todayMutedMessengers.contains(badge.kind) { return false }
+            if let snoozed = snoozedBadgeLabels[badge.kind], snoozed == badge.label { return false }
+            return true
+        }
+    }
+
+    public var nearestRunningQuickTimer: QuickTimerItem? {
+        quickTimers.filter { $0.isRunning && $0.remainingSeconds > 0 }.min(by: { $0.remainingSeconds < $1.remainingSeconds })
+    }
 
     // MARK: - Internal Timers & Gaze
     private var frameTimer: Timer?
@@ -259,6 +292,8 @@ public final class DaozaiViewModel: ObservableObject {
             loadedTodos[idx].resetIfNeeded(for: now)
         }
         self.todos = loadedTodos
+        self.quickNotes = DaozaiStorage.load([QuickNoteItem].self, from: "notes.json") ?? []
+        self.pickedColors = DaozaiStorage.load([PickedColorRecord].self, from: "colors.json") ?? []
 
         self.weather = weatherService.loadCached()
         self.clipboardEntries = clipboardService.entries
@@ -364,13 +399,13 @@ public final class DaozaiViewModel: ObservableObject {
         var width: CGFloat = 148
         if settings.showPet { width += 42 }
         if settings.showResidentLunar { width += 44 }
-        if pomodoroRunning { width += 52 }
+        if pomodoroRunning || nearestRunningQuickTimer != nil { width += 52 }
         if settings.showResidentWeather && weather != nil { width += 50 }
         if settings.showResidentAIQuota && aiQuotaStore.primaryResidentSummary() != nil { width += 56 }
         if settings.showResidentMailBadge && mailStore.unreadCount > 0 { width += 34 }
         if settings.showResidentPerformance { width += 62 }
         if settings.showResidentBluetooth { width += CGFloat(min(2, residentBluetoothDevices.count)) * 46 }
-        if !unreadBadges.isEmpty { width += CGFloat(min(3, unreadBadges.count)) * 28 }
+        if !visibleUnreadBadges.isEmpty { width += CGFloat(min(3, visibleUnreadBadges.count)) * 28 }
         if nowPlaying.isPlaying { width += 24 }
         if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { width += 14 }
         if keepAwakeActive { width += 18 }
@@ -381,14 +416,14 @@ public final class DaozaiViewModel: ObservableObject {
     private func sideCollapsedHeight() -> CGFloat {
         var lengths: [CGFloat] = [28] // clock
         if settings.showPet { lengths.append(24) }
-        if pomodoroRunning { lengths.append(22) }
+        if pomodoroRunning || nearestRunningQuickTimer != nil { lengths.append(22) }
         if settings.showResidentWeather && weather != nil { lengths.append(26) }
         if nowPlaying.isPlaying { lengths.append(14) }
         if settings.showResidentMailBadge && mailStore.unreadCount > 0 { lengths.append(22) }
         if settings.showResidentAIQuota && aiQuotaStore.primaryResidentSummary() != nil { lengths.append(22) }
         if settings.showResidentPerformance { lengths.append(14) }
         if settings.showResidentBluetooth && residentBluetoothDevices.first?.primaryBattery != nil { lengths.append(22) }
-        if !unreadBadges.isEmpty { lengths.append(14) }
+        if !visibleUnreadBadges.isEmpty { lengths.append(14) }
         if keepAwakeActive { lengths.append(14) }
         if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { lengths.append(10) }
 
@@ -401,7 +436,7 @@ public final class DaozaiViewModel: ObservableObject {
         // Generous wing width so neither "17:44" nor "14°" ever wraps or clips
         var leftWing: CGFloat = 26
         if settings.showPet { leftWing += 44 }
-        if pomodoroRunning { leftWing += 52 }
+        if pomodoroRunning || nearestRunningQuickTimer != nil { leftWing += 52 }
         else if settings.showResidentWeather && weather != nil { leftWing += 52 }
         if settings.showResidentAIQuota && aiQuotaStore.primaryResidentSummary() != nil { leftWing += 56 }
 
@@ -411,7 +446,7 @@ public final class DaozaiViewModel: ObservableObject {
         if settings.showResidentBluetooth && !residentBluetoothDevices.isEmpty { rightWing += 46 }
         if settings.showResidentMailBadge && mailStore.unreadCount > 0 { rightWing += 34 }
         if includeWaveInWing && nowPlaying.isPlaying { rightWing += 26 }
-        if !unreadBadges.isEmpty { rightWing += CGFloat(min(2, unreadBadges.count)) * 34 }
+        if !visibleUnreadBadges.isEmpty { rightWing += CGFloat(min(2, visibleUnreadBadges.count)) * 34 }
         if keepAwakeActive { rightWing += 18 }
         if settings.privacyIndicatorsEnabled && (cameraInUse || microphoneInUse) { rightWing += 16 }
         rightWing += 24
@@ -1193,6 +1228,370 @@ public final class DaozaiViewModel: ObservableObject {
         dockBadgeService.activateMessenger(kind)
     }
 
+    public func snoozeMessengerBadge(_ badge: MessengerUnreadBadge) {
+        snoozedBadgeLabels[badge.kind] = badge.label
+        showToast(IslandToast(
+            icon: "bell.slash",
+            title: t("已忽略 \(badge.kind.displayName) 当前未读", "Snoozed \(badge.kind.displayName)"),
+            detail: t("有新消息时自动恢复提示", "Will reappear on new messages"),
+            accentHex: "#8E8E99",
+            duration: 2.0
+        ))
+    }
+
+    public func muteMessengerForToday(_ kind: MessengerKind) {
+        todayMutedMessengers.insert(kind)
+        showToast(IslandToast(
+            icon: "moon.fill",
+            title: t("\(kind.displayName) 今日免打扰", "Muted \(kind.displayName) today"),
+            detail: t("次日零点自动恢复", "Resets at midnight"),
+            accentHex: "#A288FF",
+            duration: 2.2
+        ))
+    }
+
+    // MARK: - Workbench Actions (Natural Commands, Daily Report & Quick Notes)
+
+    @discardableResult
+    public func executeNaturalCommand(_ raw: String) -> Bool {
+        guard let action = NaturalCommandParser.parse(raw) else { return false }
+        switch action {
+        case .addTodo(let title, let rule):
+            let todayWD = Calendar.current.component(.weekday, from: Date())
+            addTodo(title: title, repeatRule: rule, weekdays: rule == .weekly ? [todayWD] : [])
+            showToast(IslandToast(
+                icon: "checkmark.circle.fill",
+                title: t("已记入待办", "Todo Added"),
+                detail: title,
+                accentHex: "#30D158",
+                duration: 2.2
+            ))
+        case .addCalendarEvent(let title, let startDate):
+            addLocalCalendarEvent(title: title, startDate: startDate)
+            let tf = Self.clock24Formatter.string(from: startDate)
+            showToast(IslandToast(
+                icon: "calendar.badge.plus",
+                title: t("已新建日程 \(tf)", "Event Created \(tf)"),
+                detail: title,
+                accentHex: "#3EACF8",
+                duration: 2.4
+            ))
+        case .startTimer(let minutes, let label):
+            addAndStartQuickTimer(minutes: minutes, label: label)
+        case .switchSkin(let skin):
+            settings.skin = skin
+            showToast(IslandToast(
+                icon: "paintbrush.fill",
+                title: t("已切换皮肤", "Skin Updated"),
+                detail: skin.displayName(english: isEnglish),
+                accentHex: "#A288FF",
+                duration: 2.0
+            ))
+        case .toggleKeepAwake:
+            toggleKeepAwake()
+        case .toggleClickThrough:
+            toggleClickThrough()
+        case .generateDailyReport:
+            _ = generateAndCopyDailyReport()
+        case .openSettings:
+            openSettings()
+        }
+        return true
+    }
+
+    public func buildDailyReportMarkdown() -> String {
+        DailyReportGenerator.generateMarkdown(
+            date: Date(),
+            todos: todos,
+            todayEvents: calendarEvents,
+            pomodoroCount: pomodoroCompletedCount,
+            waterML: water.consumedML,
+            waterGoalML: settings.waterGoalML,
+            english: isEnglish
+        )
+    }
+
+    @discardableResult
+    public func generateAndCopyDailyReport() -> String {
+        let md = buildDailyReportMarkdown()
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(md, forType: .string)
+        petEngine.react(.happy, duration: 2.2)
+        showToast(IslandToast(
+            icon: "doc.text.fill",
+            title: t("已生成并复制今日日报", "Daily Report Copied"),
+            detail: t("Markdown 格式已存入剪贴板", "Markdown copied to clipboard"),
+            accentHex: "#FFC43D",
+            duration: 2.4
+        ))
+        return md
+    }
+
+    public func addQuickNote(_ content: String) {
+        let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        quickNotes.insert(QuickNoteItem(content: trimmed), at: 0)
+        sortAndSaveQuickNotes()
+    }
+
+    public func togglePinQuickNote(_ note: QuickNoteItem) {
+        guard let idx = quickNotes.firstIndex(where: { $0.id == note.id }) else { return }
+        quickNotes[idx].pinned.toggle()
+        sortAndSaveQuickNotes()
+    }
+
+    public func removeQuickNote(_ note: QuickNoteItem) {
+        quickNotes.removeAll { $0.id == note.id }
+        DaozaiStorage.save(quickNotes, to: "notes.json")
+    }
+
+    public func copyQuickNote(_ note: QuickNoteItem) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(note.content, forType: .string)
+        showToast(IslandToast(
+            icon: "doc.on.clipboard.fill",
+            title: t("已复制便签", "Note Copied"),
+            detail: String(note.content.prefix(20)),
+            accentHex: "#FFC43D",
+            duration: 1.8
+        ))
+    }
+
+    private func sortAndSaveQuickNotes() {
+        quickNotes.sort { lhs, rhs in
+            if lhs.pinned != rhs.pinned { return lhs.pinned }
+            return lhs.updatedAt > rhs.updatedAt
+        }
+        DaozaiStorage.save(quickNotes, to: "notes.json")
+    }
+
+    // MARK: - Toolbox Actions (Quick Timers, World Clock & Native Screen Color Sampler)
+
+    public func addAndStartQuickTimer(minutes: Int, label: String? = nil) {
+        let clamped = max(1, min(240, minutes))
+        let resolvedLabel = (label?.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap { $0.isEmpty ? nil : $0 }
+            ?? t("\(clamped) 分钟倒计时", "\(clamped)m Timer")
+        let timer = QuickTimerItem(label: resolvedLabel, totalSeconds: clamped * 60, isRunning: true)
+        quickTimers.insert(timer, at: 0)
+        if quickTimers.count > 6 {
+            quickTimers = Array(quickTimers.prefix(6))
+        }
+        showToast(IslandToast(
+            icon: "timer",
+            title: t("倒计时已开始", "Timer Started"),
+            detail: "\(resolvedLabel) (\(clamped)m)",
+            accentHex: "#66DBFF",
+            duration: 2.0
+        ))
+    }
+
+    public func toggleQuickTimer(_ timer: QuickTimerItem) {
+        guard let idx = quickTimers.firstIndex(where: { $0.id == timer.id }) else { return }
+        if quickTimers[idx].remainingSeconds <= 0 {
+            quickTimers[idx].remainingSeconds = quickTimers[idx].totalSeconds
+        }
+        quickTimers[idx].isRunning.toggle()
+    }
+
+    public func resetQuickTimer(_ timer: QuickTimerItem) {
+        guard let idx = quickTimers.firstIndex(where: { $0.id == timer.id }) else { return }
+        quickTimers[idx].isRunning = false
+        quickTimers[idx].remainingSeconds = quickTimers[idx].totalSeconds
+    }
+
+    public func removeQuickTimer(_ timer: QuickTimerItem) {
+        quickTimers.removeAll { $0.id == timer.id }
+    }
+
+    public func toggleWorldClockCity(_ city: WorldClockCity) {
+        if settings.worldClockCities.contains(where: { $0.timeZoneIdentifier == city.timeZoneIdentifier }) {
+            if settings.worldClockCities.count > 1 {
+                settings.worldClockCities.removeAll { $0.timeZoneIdentifier == city.timeZoneIdentifier }
+            }
+        } else {
+            if settings.worldClockCities.count >= 6 {
+                settings.worldClockCities.removeLast()
+            }
+            settings.worldClockCities.append(city)
+        }
+    }
+
+    /// Launches macOS built-in `NSColorSampler` eye-dropper (zero screen-recording permission required).
+    public func pickScreenColor() {
+        let sampler = NSColorSampler()
+        sampler.show { [weak self] selected in
+            guard let selected, let rgb = selected.usingColorSpace(.sRGB) else { return }
+            let record = PickedColorRecord(
+                red: Double(rgb.redComponent),
+                green: Double(rgb.greenComponent),
+                blue: Double(rgb.blueComponent)
+            )
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.pickedColors.removeAll { $0.hex == record.hex }
+                self.pickedColors.insert(record, at: 0)
+                if self.pickedColors.count > 8 {
+                    self.pickedColors = Array(self.pickedColors.prefix(8))
+                }
+                DaozaiStorage.save(self.pickedColors, to: "colors.json")
+                self.copyColorText(record.hex, label: "HEX")
+            }
+        }
+    }
+
+    public func copyColorText(_ text: String, label: String) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)
+        showToast(IslandToast(
+            icon: "eyedropper.halffull",
+            title: t("已复制颜色 (\(label))", "Copied Color (\(label))"),
+            detail: text,
+            accentHex: text.hasPrefix("#") ? text : "#66DBFF",
+            duration: 2.0
+        ))
+    }
+
+    // MARK: - ICS Calendar Subscriptions
+
+    public func refreshICSSubscriptions() {
+        guard !previewMode, !icsSyncing else { return }
+        let subs = settings.icsSubscriptions
+        guard subs.contains(where: \.enabled) else { return }
+        icsSyncing = true
+        Task {
+            await calendarService.refreshICSSubscriptions(subs)
+            self.icsSyncing = false
+            self.refreshCalendarEvents()
+        }
+    }
+
+    @discardableResult
+    public func addICSSubscription(name: String, urlString: String, colorHex: String = "#A288FF") -> Bool {
+        guard let normalized = ICSParser.validateSubscriptionURL(urlString) else { return false }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = trimmedName.isEmpty ? (normalized.host ?? "ICS 日历") : trimmedName
+        settings.icsSubscriptions.append(ICSSubscription(name: title, urlString: normalized.absoluteString, colorHex: colorHex))
+        refreshICSSubscriptions()
+        return true
+    }
+
+    public func removeICSSubscription(id: UUID) {
+        settings.icsSubscriptions.removeAll { $0.id == id }
+        Task {
+            await calendarService.refreshICSSubscriptions(settings.icsSubscriptions)
+            self.refreshCalendarEvents()
+        }
+    }
+
+    public func toggleICSSubscription(id: UUID) {
+        guard let idx = settings.icsSubscriptions.firstIndex(where: { $0.id == id }) else { return }
+        settings.icsSubscriptions[idx].enabled.toggle()
+        Task {
+            await calendarService.refreshICSSubscriptions(settings.icsSubscriptions)
+            self.refreshCalendarEvents()
+        }
+    }
+
+    // MARK: - Verified In-App Update & Config Backup Export/Import
+
+    public func installAvailableUpdate(_ info: ReleaseInfo) {
+        if case .downloading = updateInstallStatus { return }
+        if case .verifying = updateInstallStatus { return }
+        if case .installing = updateInstallStatus { return }
+        updateInstallStatus = .downloading(t("正在准备下载…", "Preparing download…"))
+        Task { [weak self] in
+            guard let self else { return }
+            await self.updateService.downloadAndInstall(info) { [weak self] status in
+                Task { @MainActor in
+                    self?.updateInstallStatus = status
+                }
+            }
+        }
+    }
+
+    public func exportBackupToFile() -> String? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "daozai-backup-\(TodoItem.dayKey(for: Date())).json"
+        panel.prompt = t("导出配置备份", "Export Backup")
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+
+        let envelope = DaozaiBackupEnvelope(
+            settings: settings,
+            todos: todos,
+            quickNotes: quickNotes,
+            localCalendarEvents: calendarService.localEvents
+        ).sanitizedForExport()
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
+        do {
+            let data = try encoder.encode(envelope)
+            try data.write(to: url, options: .atomic)
+            showToast(IslandToast(
+                icon: "square.and.arrow.up.fill",
+                title: t("配置备份已导出", "Backup Exported"),
+                detail: url.lastPathComponent,
+                accentHex: "#30D158",
+                duration: 2.4
+            ))
+            return t("已导出到 \(url.lastPathComponent)（不含钥匙串密钥）", "Exported to \(url.lastPathComponent) (Keychain secrets excluded)")
+        } catch {
+            return t("导出失败：\(error.localizedDescription)", "Export failed: \(error.localizedDescription)")
+        }
+    }
+
+    public func importBackupFromFile() -> String? {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = t("恢复配置备份", "Import Backup")
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+
+        do {
+            let data = try Data(contentsOf: url)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            var restored = try decoder.decode(DaozaiBackupEnvelope.self, from: data)
+            // Preserve local machine's Keychain QWeather slot so restoring doesn't wipe local credentials
+            restored.settings.qweatherKeySlot = settings.qweatherKeySlot
+            restored.settings.hasCompletedOnboarding = true
+            settings = restored.settings
+            todos = restored.todos
+            quickNotes = restored.quickNotes
+            DaozaiStorage.save(todos, to: "todos.json")
+            DaozaiStorage.save(quickNotes, to: "notes.json")
+            for ev in restored.localCalendarEvents where !calendarService.localEvents.contains(where: { $0.id == ev.id }) {
+                let durMins = max(15, Int(ev.endDate.timeIntervalSince(ev.startDate) / 60.0))
+                calendarService.addLocalEvent(title: ev.title, startDate: ev.startDate, durationMinutes: durMins, isAllDay: ev.isAllDay)
+            }
+            refreshCalendarEvents()
+            refreshICSSubscriptions()
+            showToast(IslandToast(
+                icon: "checkmark.circle.fill",
+                title: t("配置已恢复", "Backup Restored"),
+                detail: url.lastPathComponent,
+                accentHex: "#30D158",
+                duration: 2.6
+            ))
+            return t("已从 \(url.lastPathComponent) 恢复配置、待办与便签", "Restored settings, todos & notes from \(url.lastPathComponent)")
+        } catch {
+            return t("恢复失败：无效的备份文件（\(error.localizedDescription)）", "Import failed: \(error.localizedDescription)")
+        }
+    }
+
+    public func openOnboarding() {
+        onOpenOnboarding?()
+    }
+
     public func checkForUpdates(userInitiated: Bool) {
         if case .checking = updateStatus { return }
         updateStatus = .checking
@@ -1342,9 +1741,17 @@ public final class DaozaiViewModel: ObservableObject {
         accessibilityTrusted = dockBadgeService.checkAccessibilityStatus()
         dockBadgeService.onBadgesChanged = { [weak self] current, increased in
             guard let self else { return }
+            // Automatically clear snooze when badge label changed (new unread arrived or cleared)
+            let currentMap = Dictionary(uniqueKeysWithValues: current.map { ($0.kind, $0.label) })
+            for (kind, snoozedLabel) in self.snoozedBadgeLabels {
+                if currentMap[kind] != snoozedLabel {
+                    self.snoozedBadgeLabels.removeValue(forKey: kind)
+                }
+            }
             self.unreadBadges = current
             self.accessibilityTrusted = self.dockBadgeService.accessibilityTrusted
-            if let newest = increased.first, !self.screenLocked, !self.isInMeetingQuietMode {
+            let notifyCandidate = increased.first { !self.todayMutedMessengers.contains($0.kind) }
+            if let newest = notifyCandidate, !self.screenLocked, !self.isInMeetingQuietMode {
                 self.petEngine.react(.happy, duration: 2.0)
                 self.showToast(IslandToast(
                     icon: newest.kind.symbolName,
@@ -1510,6 +1917,7 @@ public final class DaozaiViewModel: ObservableObject {
         refreshAudioOutputs()
         refreshWeather()
         refreshBluetooth()
+        refreshICSSubscriptions()
         if !aiQuotaStore.accounts.isEmpty {
             aiQuotaStore.refreshAll()
         }
@@ -1586,9 +1994,11 @@ public final class DaozaiViewModel: ObservableObject {
         }
 
         alertedCalendarEventIDs.removeAll()
+        todayMutedMessengers.removeAll()
         selectedCalendarDay = now
         calendarMonth = now
         refreshCalendarEvents()
+        refreshICSSubscriptions()
     }
 
     private func stepSecond() {
@@ -1617,6 +2027,26 @@ public final class DaozaiViewModel: ObservableObject {
                 }
                 pomodoroRemainingSeconds = pomodoroTotalSeconds
                 NSSound(named: "Glass")?.play()
+            }
+        }
+
+        // Quick countdown timers tick
+        for idx in quickTimers.indices where quickTimers[idx].isRunning {
+            if quickTimers[idx].remainingSeconds > 0 {
+                quickTimers[idx].remainingSeconds -= 1
+            } else {
+                quickTimers[idx].isRunning = false
+                let finishedLabel = quickTimers[idx].label
+                petEngine.react(.happy, duration: 2.8)
+                NSSound(named: "Glass")?.play()
+                showToast(IslandToast(
+                    icon: "bell.badge.fill",
+                    title: t("倒计时结束", "Timer Done"),
+                    detail: finishedLabel,
+                    accentHex: "#66DBFF",
+                    duration: max(4.5, settings.externalToastDuration)
+                ))
+                sendLocalNotification(title: t("岛仔倒计时结束", "Daozai Timer Done"), body: finishedLabel)
             }
         }
 

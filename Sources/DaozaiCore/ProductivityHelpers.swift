@@ -309,8 +309,13 @@ public enum SettingsSearchIndex {
         SettingsSearchItem(id: "lyrics", tabID: "weatherMusic", title: "同步歌词偏移与 media-control", subtitle: "微调 LRC 歌词时间轴与全局正在播放", keywords: ["lyrics", "lrc", "music", "media-control", "spotify", "netease", "歌词", "音乐", "网易云", "偏移"]),
 
         // Diagnostics & About
+        SettingsSearchItem(id: "language", tabID: "appearance", title: "界面语言（简体中文 / English）", subtitle: "支持跟随系统或即时切换中英文界面", keywords: ["language", "english", "chinese", "i18n", "locale", "语言", "英文", "中文", "双语"]),
+        SettingsSearchItem(id: "perfMetric", tabID: "pages", title: "收起栏常驻性能指标（CPU / 内存 / 网速 / 功耗）", subtitle: "自由选择收起态显示 CPU%、内存%、实时网速或整机功耗", keywords: ["cpu", "memory", "network", "power", "watts", "resident", "性能", "网速", "内存", "功耗"]),
+        SettingsSearchItem(id: "ics", tabID: "daily", title: "ICS 订阅日历（飞书 / 钉钉 / 节假日）", subtitle: "直接订阅 HTTPS / webcal .ics 日历链接并自动提取会议地址", keywords: ["ics", "ical", "caldav", "subscribe", "holiday", "feishu", "订阅", "日历", "节假日"]),
+        SettingsSearchItem(id: "backup", tabID: "about", title: "配置备份导出与恢复", subtitle: "一键导出/导入非敏感配置、待办、便签与本机日程（不含钥匙串密钥）", keywords: ["backup", "export", "import", "migrate", "json", "备份", "导出", "导入", "迁移"]),
+        SettingsSearchItem(id: "onboarding", tabID: "about", title: "重新打开新手引导向导", subtitle: "快速重选停靠位置、皮肤主题与常用模块", keywords: ["onboarding", "welcome", "guide", "wizard", "引导", "新手", "向导"]),
         SettingsSearchItem(id: "diagnostics", tabID: "diagnostics", title: "权限与运行环境体检", subtitle: "辅助功能、系统日历、media-control、开机自启、液态玻璃检测", keywords: ["permission", "accessibility", "check", "health", "权限", "体检", "辅助功能", "日历"]),
-        SettingsSearchItem(id: "about", tabID: "about", title: "检查更新与数据目录", subtitle: "GitHub Releases 更新检测与本机配置路径", keywords: ["update", "version", "about", "github", "更新", "版本", "关于", "目录"])
+        SettingsSearchItem(id: "about", tabID: "about", title: "应用内一键更新与数据目录", subtitle: "GitHub Releases 校验下载更新与本机配置路径", keywords: ["update", "version", "about", "github", "sha256", "更新", "版本", "关于", "目录"])
     ]
 
     public static func search(_ rawQuery: String) -> [SettingsSearchItem] {

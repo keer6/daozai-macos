@@ -336,12 +336,43 @@ public struct MusicPageView: View {
     }
 
     private var lyricsPanel: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 5) {
             if !vm.nowPlaying.hasTrack {
-                Text("暂无歌词")
-                    .font(.system(size: 11.5))
-                    .foregroundStyle(palette.dimText)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                let players = MediaService.availableQuickPlayers()
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(vm.t("快速打开音乐播放器", "Quick Launch Player"))
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(palette.secondaryText)
+
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 5), GridItem(.flexible(), spacing: 5)], spacing: 5) {
+                        ForEach(players) { player in
+                            Button {
+                                MediaService.launchPlayer(bundleID: player.id)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: player.symbol)
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                        .foregroundStyle(player.installed ? DaozaiColors.accent(for: .music) : palette.dimText)
+                                    Text(player.name)
+                                        .font(.system(size: 10, weight: .medium))
+                                        .foregroundStyle(player.installed ? palette.primaryText : palette.dimText)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 0)
+                                }
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 5)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                        .fill(player.installed ? palette.cardBackground : palette.buttonBackground.opacity(0.4))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!player.installed)
+                            .help(player.installed ? vm.t("打开 \(player.name)", "Open \(player.name)") : vm.t("未安装 \(player.name)", "\(player.name) not installed"))
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else if vm.lyricsLoading {
                 Text("正在匹配歌词…")
                     .font(.system(size: 11))

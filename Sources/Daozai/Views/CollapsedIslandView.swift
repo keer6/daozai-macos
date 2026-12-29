@@ -245,17 +245,31 @@ private struct CollapsedIslandContent: View {
             }
 
             if visible.contains("pomodoro") {
-                Button { vm.openPage(.focus) } label: {
-                    VStack(spacing: 2) {
-                        Circle()
-                            .fill(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
-                            .frame(width: 5, height: 5)
-                        Text("\(max(1, vm.pomodoroRemainingSeconds / 60))m")
-                            .font(.system(size: 9.5, weight: .semibold, design: .rounded).monospacedDigit())
-                            .foregroundStyle(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                if vm.pomodoroRunning {
+                    Button { vm.openPage(.focus) } label: {
+                        VStack(spacing: 2) {
+                            Circle()
+                                .fill(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                                .frame(width: 5, height: 5)
+                            Text("\(max(1, vm.pomodoroRemainingSeconds / 60))m")
+                                .font(.system(size: 9.5, weight: .semibold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                        }
                     }
+                    .buttonStyle(.plain)
+                } else if let qt = vm.nearestRunningQuickTimer {
+                    Button { vm.openPage(.toolbox) } label: {
+                        VStack(spacing: 2) {
+                            Circle()
+                                .fill(DaozaiColors.cyan)
+                                .frame(width: 5, height: 5)
+                            Text("\(max(1, qt.remainingSeconds / 60))m")
+                                .font(.system(size: 9.5, weight: .semibold, design: .rounded).monospacedDigit())
+                                .foregroundStyle(DaozaiColors.cyan)
+                        }
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
             }
 
             if visible.contains("weather"), let w = vm.weather {
@@ -312,9 +326,11 @@ private struct CollapsedIslandContent: View {
 
             if visible.contains("perf") {
                 Button { vm.openPage(.performance) } label: {
-                    Text("\(Int(round(vm.performance.cpuUsage)))%")
-                        .font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    Text(vm.settings.residentPerfMetric.formatCollapsed(snapshot: vm.performance, compact: true))
+                        .font(.system(size: 8.5, weight: .semibold, design: .monospaced))
                         .foregroundStyle(DaozaiColors.mint)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 .buttonStyle(.plain)
             }
@@ -332,7 +348,7 @@ private struct CollapsedIslandContent: View {
                 .buttonStyle(.plain)
             }
 
-            if visible.contains("badges"), let firstBadge = vm.unreadBadges.first {
+            if visible.contains("badges"), let firstBadge = vm.visibleUnreadBadges.first {
                 Button {
                     vm.activateMessenger(firstBadge.kind)
                 } label: {
@@ -508,11 +524,11 @@ private struct CollapsedIslandContent: View {
                     if rightVisible.contains("wave") {
                         waveChip
                     }
-                    if rightVisible.contains("badge0"), vm.unreadBadges.indices.contains(0) {
-                        messengerBadgeChip(vm.unreadBadges[0], compact: true)
+                    if rightVisible.contains("badge0"), vm.visibleUnreadBadges.indices.contains(0) {
+                        messengerBadgeChip(vm.visibleUnreadBadges[0], compact: true)
                     }
-                    if rightVisible.contains("badge1"), vm.unreadBadges.indices.contains(1) {
-                        messengerBadgeChip(vm.unreadBadges[1], compact: true)
+                    if rightVisible.contains("badge1"), vm.visibleUnreadBadges.indices.contains(1) {
+                        messengerBadgeChip(vm.visibleUnreadBadges[1], compact: true)
                     }
                     if rightVisible.contains("awake") {
                         keepAwakeChip
@@ -601,7 +617,7 @@ private struct CollapsedIslandContent: View {
             }
 
             if visible.contains("badges") {
-                ForEach(vm.unreadBadges.prefix(3)) { badge in
+                ForEach(vm.visibleUnreadBadges.prefix(3)) { badge in
                     messengerBadgeChip(badge, compact: false)
                 }
             }
@@ -706,19 +722,37 @@ private struct CollapsedIslandContent: View {
     // MARK: - Reusable Indicator Chips
 
     private var pomodoroChip: some View {
-        Button { vm.openPage(.focus) } label: {
-            HStack(spacing: 3) {
-                Circle()
-                    .fill(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
-                    .frame(width: 5, height: 5)
-                Text(vm.pomodoroFormatted)
-                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
-                    .foregroundStyle(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+        Group {
+            if vm.pomodoroRunning {
+                Button { vm.openPage(.focus) } label: {
+                    HStack(spacing: 3) {
+                        Circle()
+                            .fill(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                            .frame(width: 5, height: 5)
+                        Text(vm.pomodoroFormatted)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(vm.pomodoroIsBreak ? DaozaiColors.green : DaozaiColors.redTop)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .buttonStyle(.plain)
+            } else if let qt = vm.nearestRunningQuickTimer {
+                Button { vm.openPage(.toolbox) } label: {
+                    HStack(spacing: 3) {
+                        Circle()
+                            .fill(DaozaiColors.cyan)
+                            .frame(width: 5, height: 5)
+                        Text(qt.formattedRemaining)
+                            .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(DaozaiColors.cyan)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+                }
+                .buttonStyle(.plain)
             }
         }
-        .buttonStyle(.plain)
     }
 
     private func weatherChip(_ w: WeatherSnapshot) -> some View {
@@ -779,7 +813,7 @@ private struct CollapsedIslandContent: View {
 
     private func perfChip(compact: Bool) -> some View {
         Button { vm.openPage(.performance) } label: {
-            Text(compact ? "\(Int(round(vm.performance.cpuUsage)))%" : "CPU \(Int(round(vm.performance.cpuUsage)))%")
+            Text(vm.settings.residentPerfMetric.formatCollapsed(snapshot: vm.performance, compact: compact))
                 .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                 .foregroundStyle(DaozaiColors.mint)
                 .lineLimit(1)
@@ -831,6 +865,17 @@ private struct CollapsedIslandContent: View {
             .background(Capsule().fill(DaozaiColors.fromHex(badge.kind.accentHex).opacity(compact ? 0.26 : 0.22)))
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            Button(vm.t("打开 \(badge.kind.displayName)", "Open \(badge.kind.displayName)")) {
+                vm.activateMessenger(badge.kind)
+            }
+            Button(vm.t("忽略当前未读（有新消息恢复）", "Snooze Current Badge")) {
+                vm.snoozeMessengerBadge(badge)
+            }
+            Button(vm.t("今日免打扰此应用", "Mute for Today")) {
+                vm.muteMessengerForToday(badge.kind)
+            }
+        }
     }
 
     private var keepAwakeChip: some View {
@@ -872,7 +917,7 @@ private struct CollapsedIslandContent: View {
         if vm.settings.showPet {
             items.append(CollapsedWingItem(id: "pet", length: 40, priority: 90))
         }
-        if vm.pomodoroRunning {
+        if vm.pomodoroRunning || vm.nearestRunningQuickTimer != nil {
             items.append(CollapsedWingItem(id: "pomodoro", length: 50, priority: 85))
         } else if vm.settings.showResidentWeather && vm.weather != nil {
             items.append(CollapsedWingItem(id: "weather", length: 46, priority: 80))
@@ -891,7 +936,7 @@ private struct CollapsedIslandContent: View {
             items.append(CollapsedWingItem(id: "lunar", length: 38, priority: 30))
         }
         if vm.settings.showResidentPerformance {
-            items.append(CollapsedWingItem(id: "perf", length: 34, priority: 40))
+            items.append(CollapsedWingItem(id: "perf", length: 38, priority: 40))
         }
         if vm.settings.showResidentBluetooth, vm.residentBluetoothDevices.first?.primaryBattery != nil {
             items.append(CollapsedWingItem(id: "bt", length: 42, priority: 50))
@@ -902,10 +947,10 @@ private struct CollapsedIslandContent: View {
         if showWave && vm.nowPlaying.isPlaying {
             items.append(CollapsedWingItem(id: "wave", length: 18, priority: 70))
         }
-        if vm.unreadBadges.indices.contains(0) {
+        if vm.visibleUnreadBadges.indices.contains(0) {
             items.append(CollapsedWingItem(id: "badge0", length: 30, priority: 26))
         }
-        if vm.unreadBadges.indices.contains(1) {
+        if vm.visibleUnreadBadges.indices.contains(1) {
             items.append(CollapsedWingItem(id: "badge1", length: 30, priority: 24))
         }
         if vm.keepAwakeActive {
@@ -926,7 +971,7 @@ private struct CollapsedIslandContent: View {
         if vm.settings.showResidentLunar {
             items.append(CollapsedWingItem(id: "lunar", length: 40, priority: 35))
         }
-        if vm.pomodoroRunning {
+        if vm.pomodoroRunning || vm.nearestRunningQuickTimer != nil {
             items.append(CollapsedWingItem(id: "pomodoro", length: 50, priority: 88))
         }
         if vm.settings.showResidentWeather && vm.weather != nil {
@@ -950,8 +995,8 @@ private struct CollapsedIslandContent: View {
         if vm.nowPlaying.isPlaying {
             items.append(CollapsedWingItem(id: "wave", length: 18, priority: 75))
         }
-        if !vm.unreadBadges.isEmpty {
-            items.append(CollapsedWingItem(id: "badges", length: CGFloat(min(3, vm.unreadBadges.count)) * 32, priority: 30))
+        if !vm.visibleUnreadBadges.isEmpty {
+            items.append(CollapsedWingItem(id: "badges", length: CGFloat(min(3, vm.visibleUnreadBadges.count)) * 32, priority: 30))
         }
         if vm.keepAwakeActive {
             items.append(CollapsedWingItem(id: "awake", length: 16, priority: 25))
@@ -968,7 +1013,7 @@ private struct CollapsedIslandContent: View {
             items.append(CollapsedWingItem(id: "pet", length: 24, priority: 85))
         }
         items.append(CollapsedWingItem(id: "clock", length: 28, priority: 100))
-        if vm.pomodoroRunning {
+        if vm.pomodoroRunning || vm.nearestRunningQuickTimer != nil {
             items.append(CollapsedWingItem(id: "pomodoro", length: 22, priority: 88))
         }
         if vm.settings.showResidentWeather && vm.weather != nil {
@@ -989,7 +1034,7 @@ private struct CollapsedIslandContent: View {
         if vm.settings.showResidentBluetooth, vm.residentBluetoothDevices.first?.primaryBattery != nil {
             items.append(CollapsedWingItem(id: "bt", length: 22, priority: 48))
         }
-        if !vm.unreadBadges.isEmpty {
+        if !vm.visibleUnreadBadges.isEmpty {
             items.append(CollapsedWingItem(id: "badges", length: 14, priority: 30))
         }
         if vm.keepAwakeActive {

@@ -84,25 +84,25 @@ public struct IslandRootView: View {
             }
         }
         .contextMenu {
-            Button(viewModel.isExpanded ? "收起小岛" : "展开小岛") {
+            Button(viewModel.isExpanded ? viewModel.t("收起小岛", "Collapse Island") : viewModel.t("展开小岛", "Expand Island")) {
                 viewModel.toggleExpand()
             }
-            Button(viewModel.isPinnedOpen ? "取消保持展开" : "保持展开") {
+            Button(viewModel.isPinnedOpen ? viewModel.t("取消保持展开", "Unpin Island") : viewModel.t("保持展开", "Pin Open")) {
                 viewModel.isPinnedOpen.toggle()
                 if viewModel.isPinnedOpen { viewModel.expand() }
             }
-            Button(viewModel.keepAwakeActive ? "关闭保持亮屏（防休眠）" : "开启保持亮屏（防休眠）") {
+            Button(viewModel.keepAwakeActive ? viewModel.t("关闭保持亮屏（防休眠）", "Disable Keep-Awake") : viewModel.t("开启保持亮屏（防休眠）", "Keep Display Awake")) {
                 viewModel.toggleKeepAwake()
             }
-            Button(viewModel.settings.clickThroughEnabled ? "关闭鼠标穿透" : "开启鼠标穿透（防误触）") {
+            Button(viewModel.settings.clickThroughEnabled ? viewModel.t("关闭鼠标穿透", "Disable Pass-Through") : viewModel.t("开启鼠标穿透（防误触）", "Mouse Pass-Through")) {
                 viewModel.toggleClickThrough()
             }
             Divider()
-            Button("设置…") {
+            Button(viewModel.t("设置…", "Settings…")) {
                 viewModel.openSettings()
             }
             Divider()
-            Button("退出岛仔", role: .destructive) {
+            Button(viewModel.t("退出岛仔", "Quit Daozai"), role: .destructive) {
                 NSApp.terminate(nil)
             }
         }
@@ -176,17 +176,17 @@ public struct IslandRootView: View {
                 // Left side: Page title + Battery
                 HStack(spacing: 6) {
                     HStack(spacing: 1) {
-                        Text(viewModel.currentPage.titlePrefix)
+                        Text(viewModel.currentPage.titlePrefix(english: viewModel.isEnglish))
                             .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(palette.primaryText)
-                        Text(viewModel.currentPage.titleAccent)
+                        Text(viewModel.currentPage.titleAccent(english: viewModel.isEnglish))
                             .font(.system(size: 13.5, weight: .bold))
                             .foregroundStyle(accent)
                     }
                     if notchActive, let pct = viewModel.batteryPercent {
                         MiniBatteryBadge(percent: pct, charging: viewModel.isCharging, palette: palette)
                     }
-                    ForEach(viewModel.unreadBadges.prefix(2)) { badge in
+                    ForEach(viewModel.visibleUnreadBadges.prefix(2)) { badge in
                         Button {
                             viewModel.activateMessenger(badge.kind)
                         } label: {
@@ -202,7 +202,15 @@ public struct IslandRootView: View {
                             .background(Capsule().fill(DaozaiColors.fromHex(badge.kind.accentHex)))
                         }
                         .buttonStyle(.plain)
-                        .help("打开 \(badge.kind.displayName)")
+                        .help(viewModel.t("打开 \(badge.kind.displayName)", "Open \(badge.kind.displayName)"))
+                        .contextMenu {
+                            Button(viewModel.t("忽略当前未读", "Snooze Badge")) {
+                                viewModel.snoozeMessengerBadge(badge)
+                            }
+                            Button(viewModel.t("今日免打扰此应用", "Mute for Today")) {
+                                viewModel.muteMessengerForToday(badge.kind)
+                            }
+                        }
                     }
                 }
 
@@ -351,6 +359,10 @@ public struct IslandRootView: View {
                             onOpenSettings: { viewModel.openSettings() },
                             hideExpiredCodes: viewModel.settings.mailHideExpiredCodes
                         )
+                    case .workbench:
+                        WorkbenchPageView(vm: viewModel, palette: palette)
+                    case .toolbox:
+                        ToolboxPageView(vm: viewModel, palette: palette)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -383,7 +395,7 @@ public struct IslandRootView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(page.shortName)
+                        .help(page.shortName(english: viewModel.isEnglish))
                         .onHover { inside in
                             if inside {
                                 hoveredDotPage = page
@@ -537,23 +549,31 @@ private struct MiniBatteryBadge: View {
 
     var body: some View {
         let color: Color = charging ? DaozaiColors.green : (percent <= 20 ? DaozaiColors.redTop : palette.secondaryText)
-        ZStack {
-            Circle()
-                .stroke(palette.trackBackground, lineWidth: 1.8)
-            Circle()
-                .trim(from: 0, to: CGFloat(max(0, min(100, percent))) / 100.0)
-                .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            if charging {
+        if charging {
+            HStack(spacing: 2) {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: 7.5, weight: .bold))
                     .foregroundStyle(DaozaiColors.green)
-            } else {
+                Text("\(percent)%")
+                    .font(.system(size: 8.5, weight: .bold, design: .rounded).monospacedDigit())
+                    .foregroundStyle(DaozaiColors.green)
+            }
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(DaozaiColors.green.opacity(0.18)))
+        } else {
+            ZStack {
+                Circle()
+                    .stroke(palette.trackBackground, lineWidth: 1.8)
+                Circle()
+                    .trim(from: 0, to: CGFloat(max(0, min(100, percent))) / 100.0)
+                    .stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
                 Text("\(percent)")
                     .font(.system(size: 6.5, weight: .bold, design: .rounded))
                     .foregroundStyle(palette.primaryText)
             }
+            .frame(width: 17, height: 17)
         }
-        .frame(width: 17, height: 17)
     }
 }

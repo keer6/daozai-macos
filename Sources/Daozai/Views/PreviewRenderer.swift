@@ -137,7 +137,7 @@ public enum PreviewRenderer {
         vm.calendarAuthorized = true
         vm.calendarEvents = [
             CalendarEventItem(
-                title: "v0.7.0 交互与 OCR 评审",
+                title: "v1.0.0 正式版发布评审",
                 startDate: t1,
                 endDate: t1.addingTimeInterval(3600),
                 calendarName: "工作",
@@ -371,11 +371,11 @@ private struct PagesShowcaseBoard: View {
 
             VStack(alignment: .leading, spacing: 18) {
                 HStack(alignment: .lastTextBaseline) {
-                    Text("十二大原生效率模块 · 统一等高卡片 × AI 额度 × IMAP 邮箱 × Apple Silicon")
-                        .font(.system(size: 19.5, weight: .bold))
+                    Text("十四大原生效率模块 · 统一等高卡片 × 工作台 × 工具箱 × AI 额度 × IMAP 邮箱")
+                        .font(.system(size: 18.5, weight: .bold))
                         .foregroundStyle(.white)
                     Spacer()
-                    Text("v0.7.0")
+                    Text("v1.0.0")
                         .font(.system(size: 13, weight: .bold, design: .rounded))
                         .foregroundStyle(DaozaiColors.cyan)
                         .padding(.horizontal, 10)
@@ -659,7 +659,7 @@ private struct PagesShowcaseBoard: View {
                         )
                         previewMailRow(
                             sender: "iCloud 日历",
-                            subject: "邀请：v0.7.0 发布复盘与多端验收",
+                            subject: "邀请：v1.0.0 正式版发布复盘与多端验收",
                             time: "09:40",
                             code: nil,
                             unread: false,

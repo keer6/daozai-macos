@@ -115,6 +115,36 @@ public final class MediaService: @unchecked Sendable {
         }
     }
 
+    public struct QuickPlayerApp: Identifiable, Sendable {
+        public let id: String
+        public let name: String
+        public let symbol: String
+        public let installed: Bool
+    }
+
+    public static func availableQuickPlayers() -> [QuickPlayerApp] {
+        let candidates: [(bid: String, name: String, symbol: String)] = [
+            ("com.apple.Music", "Apple Music", "music.note"),
+            ("com.netease.163music", "网易云", "disc.fill"),
+            ("com.tencent.QQMusicMac", "QQ音乐", "music.quarternote.3"),
+            ("com.spotify.client", "Spotify", "dot.radiowaves.left.and.right")
+        ]
+        return candidates.map { item in
+            let installed = NSWorkspace.shared.urlForApplication(withBundleIdentifier: item.bid) != nil
+            return QuickPlayerApp(id: item.bid, name: item.name, symbol: item.symbol, installed: installed)
+        }
+    }
+
+    public static func launchPlayer(bundleID: String) {
+        if let running = NSWorkspace.shared.runningApplications.first(where: { $0.bundleIdentifier == bundleID }) {
+            running.activate(options: [.activateAllWindows])
+            return
+        }
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+
     private func runMediaControl(_ bin: String, args: [String]) {
         workQueue.async {
             let proc = Process()

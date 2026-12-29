@@ -12,6 +12,7 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
     private var islandController: IslandWindowController!
     private var statusItem: NSStatusItem!
     private var settingsWindow: NSWindow?
+    private var onboardingWindow: NSWindow?
 
     public static func main() {
         let args = CommandLine.arguments
@@ -64,16 +65,25 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         viewModel.onOpenSettings = { [weak self] in
             self?.openSettingsWindow()
         }
+        viewModel.onOpenOnboarding = { [weak self] in
+            self?.openOnboardingWindow()
+        }
 
         setupMainMenu()
         setupMenuBarItem()
         islandController.show()
 
+        if !viewModel.settings.hasCompletedOnboarding {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.openOnboardingWindow()
+            }
+        }
+
         // Greet user immediately on launch so the island is unmistakably visible
         viewModel.showToast(IslandToast(
             icon: "sparkles",
-            title: "岛仔已就绪",
-            detail: "悬停顶部展开",
+            title: viewModel.t("岛仔已就绪", "Daozai Ready"),
+            detail: viewModel.t("悬停顶部展开", "Hover top bar to expand"),
             accentHex: "#3EACF8",
             duration: 2.6
         ))
@@ -171,28 +181,29 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
 
     private func rebuildStatusMenu() {
         guard statusItem != nil, viewModel != nil else { return }
+        let en = viewModel.isEnglish
         let menu = NSMenu()
 
-        let toggleItem = NSMenuItem(title: "展开 / 收起小岛", action: #selector(toggleIsland), keyEquivalent: "d")
+        let toggleItem = NSMenuItem(title: en ? "Expand / Collapse Island" : "展开 / 收起小岛", action: #selector(toggleIsland), keyEquivalent: "d")
         toggleItem.target = self
         menu.addItem(toggleItem)
 
-        let pinItem = NSMenuItem(title: "保持展开", action: #selector(togglePin), keyEquivalent: "p")
+        let pinItem = NSMenuItem(title: en ? "Pin Open" : "保持展开", action: #selector(togglePin), keyEquivalent: "p")
         pinItem.target = self
         pinItem.state = viewModel.isPinnedOpen ? .on : .off
         menu.addItem(pinItem)
 
-        let fullscreenItem = NSMenuItem(title: "全屏视频/游戏自动隐藏", action: #selector(toggleFullscreenHide), keyEquivalent: "")
+        let fullscreenItem = NSMenuItem(title: en ? "Auto-Hide in Fullscreen" : "全屏视频/游戏自动隐藏", action: #selector(toggleFullscreenHide), keyEquivalent: "")
         fullscreenItem.target = self
         fullscreenItem.state = viewModel.settings.autoHideInFullscreen ? .on : .off
         menu.addItem(fullscreenItem)
 
-        let awakeItem = NSMenuItem(title: "保持亮屏（防休眠）", action: #selector(toggleKeepAwake), keyEquivalent: "")
+        let awakeItem = NSMenuItem(title: en ? "Keep Display Awake" : "保持亮屏（防休眠）", action: #selector(toggleKeepAwake), keyEquivalent: "")
         awakeItem.target = self
         awakeItem.state = viewModel.keepAwakeActive ? .on : .off
         menu.addItem(awakeItem)
 
-        let passThroughItem = NSMenuItem(title: "鼠标穿透模式（防误触）", action: #selector(toggleClickThrough), keyEquivalent: "")
+        let passThroughItem = NSMenuItem(title: en ? "Mouse Pass-Through Mode" : "鼠标穿透模式（防误触）", action: #selector(toggleClickThrough), keyEquivalent: "")
         passThroughItem.target = self
         passThroughItem.state = viewModel.settings.clickThroughEnabled ? .on : .off
         menu.addItem(passThroughItem)
@@ -201,13 +212,13 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
 
         // Display selector submenu
         let displayMenu = NSMenu()
-        let primaryItem = NSMenuItem(title: "跟随主屏幕", action: #selector(selectDisplay(_:)), keyEquivalent: "")
+        let primaryItem = NSMenuItem(title: en ? "Primary Display" : "跟随主屏幕", action: #selector(selectDisplay(_:)), keyEquivalent: "")
         primaryItem.target = self
         primaryItem.representedObject = ""
         primaryItem.state = viewModel.settings.displayName.isEmpty ? .on : .off
         displayMenu.addItem(primaryItem)
 
-        let followMouseItem = NSMenuItem(title: "跟随鼠标所在屏幕", action: #selector(selectDisplay(_:)), keyEquivalent: "")
+        let followMouseItem = NSMenuItem(title: en ? "Follow Cursor Display" : "跟随鼠标所在屏幕", action: #selector(selectDisplay(_:)), keyEquivalent: "")
         followMouseItem.target = self
         followMouseItem.representedObject = "__follow_mouse__"
         followMouseItem.state = viewModel.settings.displayName == "__follow_mouse__" ? .on : .off
@@ -221,60 +232,60 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
             item.state = viewModel.settings.displayName == screen.localizedName ? .on : .off
             displayMenu.addItem(item)
         }
-        let displayRoot = NSMenuItem(title: "显示屏幕", action: nil, keyEquivalent: "")
+        let displayRoot = NSMenuItem(title: en ? "Display" : "显示屏幕", action: nil, keyEquivalent: "")
         displayRoot.submenu = displayMenu
         menu.addItem(displayRoot)
 
         // Skin submenu
         let skinMenu = NSMenu()
         for skin in IslandSkin.allCases {
-            let item = NSMenuItem(title: skin.displayName, action: #selector(selectSkin(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: skin.displayName(english: en), action: #selector(selectSkin(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = skin.rawValue
             item.state = viewModel.settings.skin == skin ? .on : .off
             skinMenu.addItem(item)
         }
-        let skinRoot = NSMenuItem(title: "切换皮肤", action: nil, keyEquivalent: "")
+        let skinRoot = NSMenuItem(title: en ? "Skin" : "切换皮肤", action: nil, keyEquivalent: "")
         skinRoot.submenu = skinMenu
         menu.addItem(skinRoot)
 
         // Form submenu
         let formMenu = NSMenu()
         for form in IslandForm.allCases {
-            let item = NSMenuItem(title: form.displayName, action: #selector(selectForm(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: form.displayName(english: en), action: #selector(selectForm(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = form.rawValue
             item.state = viewModel.settings.form == form ? .on : .off
             formMenu.addItem(item)
         }
-        let formRoot = NSMenuItem(title: "切换形态", action: nil, keyEquivalent: "")
+        let formRoot = NSMenuItem(title: en ? "Shape" : "切换形态", action: nil, keyEquivalent: "")
         formRoot.submenu = formMenu
         menu.addItem(formRoot)
 
         // Dock edge submenu
         let dockMenu = NSMenu()
         for edge in IslandDockEdge.allCases {
-            let item = NSMenuItem(title: edge.displayName, action: #selector(selectDockEdge(_:)), keyEquivalent: "")
+            let item = NSMenuItem(title: edge.displayName(english: en), action: #selector(selectDockEdge(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = edge.rawValue
             item.state = viewModel.settings.dockEdge == edge ? .on : .off
             dockMenu.addItem(item)
         }
-        let dockRoot = NSMenuItem(title: "停靠位置", action: nil, keyEquivalent: "")
+        let dockRoot = NSMenuItem(title: en ? "Dock Edge" : "停靠位置", action: nil, keyEquivalent: "")
         dockRoot.submenu = dockMenu
         menu.addItem(dockRoot)
 
         menu.addItem(.separator())
 
-        let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        let settingsItem = NSMenuItem(title: en ? "Settings…" : "设置…", action: #selector(openSettingsWindow), keyEquivalent: ",")
         settingsItem.target = self
         menu.addItem(settingsItem)
 
-        let updateItem = NSMenuItem(title: "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
+        let updateItem = NSMenuItem(title: en ? "Check for Updates…" : "检查更新…", action: #selector(checkForUpdates), keyEquivalent: "")
         updateItem.target = self
         menu.addItem(updateItem)
 
-        let quitItem = NSMenuItem(title: "退出岛仔", action: #selector(quitApp), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: en ? "Quit Daozai" : "退出岛仔", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -352,6 +363,27 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc public func openOnboardingWindow() {
+        if onboardingWindow == nil {
+            let contentView = OnboardingView(vm: viewModel) { [weak self] in
+                self?.onboardingWindow?.close()
+            }
+            let window = NSWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 560, height: 430),
+                styleMask: [.titled, .closable],
+                backing: .buffered,
+                defer: false
+            )
+            window.title = viewModel.t("欢迎使用岛仔", "Welcome to Daozai")
+            window.center()
+            window.isReleasedWhenClosed = false
+            window.contentView = NSHostingView(rootView: contentView)
+            onboardingWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        onboardingWindow?.makeKeyAndOrderFront(nil)
     }
 
     @objc private func quitApp() {

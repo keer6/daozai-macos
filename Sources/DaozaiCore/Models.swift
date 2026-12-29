@@ -16,28 +16,36 @@ public enum IslandSkin: String, Codable, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 
     public var displayName: String {
+        displayName(english: false)
+    }
+
+    public func displayName(english: Bool) -> String {
         switch self {
-        case .classicBlack: return "经典黑"
-        case .cream: return "奶油"
-        case .frostedLight: return "毛玻璃·浅"
-        case .frostedDark: return "毛玻璃·深"
-        case .liquidGlass: return "液态玻璃"
-        case .floatingCloud: return "悬浮云"
-        case .snowfall: return "雪夜落雪"
-        case .gentleRain: return "听雨细雨"
+        case .classicBlack: return english ? "Classic Black" : "经典黑"
+        case .cream: return english ? "Warm Cream" : "奶油"
+        case .frostedLight: return english ? "Frosted Light" : "毛玻璃·浅"
+        case .frostedDark: return english ? "Frosted Dark" : "毛玻璃·深"
+        case .liquidGlass: return english ? "Liquid Glass" : "液态玻璃"
+        case .floatingCloud: return english ? "Floating Cloud" : "悬浮云"
+        case .snowfall: return english ? "Snowfall" : "雪夜落雪"
+        case .gentleRain: return english ? "Gentle Rain" : "听雨细雨"
         }
     }
 
     public var subtitle: String {
+        subtitle(english: false)
+    }
+
+    public func subtitle(english: Bool) -> String {
         switch self {
-        case .classicBlack: return "熟悉的纯黑小岛，自然融进刘海"
-        case .cream: return "温暖柔和的奶油浅色"
-        case .frostedLight: return "透出桌面的明亮毛玻璃"
-        case .frostedDark: return "融入桌面的深色磨砂质感"
-        case .liquidGlass: return "macOS 原生 Liquid Glass 折射"
-        case .floatingCloud: return "随专辑封面与光标律动的柔光"
-        case .snowfall: return "冬夜靛蓝柔光伴随轻盈飘雪"
-        case .gentleRain: return "青灰微光玻璃与细密斜雨"
+        case .classicBlack: return english ? "Pure OLED black seamlessly blending with the notch" : "熟悉的纯黑小岛，自然融进刘海"
+        case .cream: return english ? "Soft warm daylight cream finish" : "温暖柔和的奶油浅色"
+        case .frostedLight: return english ? "Translucent bright frosted glass" : "透出桌面的明亮毛玻璃"
+        case .frostedDark: return english ? "Refined dark frosted blur" : "融入桌面的深色磨砂质感"
+        case .liquidGlass: return english ? "Native macOS Liquid Glass refraction" : "macOS 原生 Liquid Glass 折射"
+        case .floatingCloud: return english ? "Album-tinted ambient glow following cursor" : "随专辑封面与光标律动的柔光"
+        case .snowfall: return english ? "Midnight indigo glow with drifting snow" : "冬夜靛蓝柔光伴随轻盈飘雪"
+        case .gentleRain: return english ? "Misty teal glass with slanted rain" : "青灰微光玻璃与细密斜雨"
         }
     }
 
@@ -57,9 +65,13 @@ public enum IslandForm: String, Codable, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
 
     public var displayName: String {
+        displayName(english: false)
+    }
+
+    public func displayName(english: Bool) -> String {
         switch self {
-        case .notch: return "刘海"
-        case .capsule: return "胶囊"
+        case .notch: return english ? "Notch" : "刘海"
+        case .capsule: return english ? "Capsule" : "胶囊"
         }
     }
 }
@@ -76,10 +88,14 @@ public enum IslandDockEdge: String, Codable, CaseIterable, Identifiable, Sendabl
     }
 
     public var displayName: String {
+        displayName(english: false)
+    }
+
+    public func displayName(english: Bool) -> String {
         switch self {
-        case .top: return "顶部停靠"
-        case .left: return "左侧停靠"
-        case .right: return "右侧停靠"
+        case .top: return english ? "Top Edge" : "顶部停靠"
+        case .left: return english ? "Left Edge" : "左侧停靠"
+        case .right: return english ? "Right Edge" : "右侧停靠"
         }
     }
 }
@@ -127,57 +143,69 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
     case wireless
     case aiQuota
     case mail
+    case workbench
+    case toolbox
 
     public var id: String { rawValue }
 
-    public var titlePrefix: String {
+    public var titlePrefix: String { titlePrefix(english: false) }
+    public var titleAccent: String { titleAccent(english: false) }
+    public var shortName: String { shortName(english: false) }
+
+    public func titlePrefix(english: Bool) -> String {
         switch self {
-        case .music: return "正在"
-        case .focus: return "番茄"
-        case .health: return "饮水"
-        case .shelf: return "置物"
-        case .todo: return "待办"
-        case .calendar: return "今日"
-        case .weather: return "当地"
-        case .timeIsland: return "时光"
-        case .performance: return "系统"
-        case .wireless: return "无线"
-        case .aiQuota: return "AI"
-        case .mail: return "邮箱"
+        case .music: return english ? "Now " : "正在"
+        case .focus: return english ? "Focus " : "番茄"
+        case .health: return english ? "Health " : "饮水"
+        case .shelf: return english ? "File " : "置物"
+        case .todo: return english ? "Todo " : "待办"
+        case .calendar: return english ? "Today " : "今日"
+        case .weather: return english ? "Local " : "当地"
+        case .timeIsland: return english ? "Time " : "时光"
+        case .performance: return english ? "System " : "系统"
+        case .wireless: return english ? "Wireless " : "无线"
+        case .aiQuota: return english ? "AI " : "AI"
+        case .mail: return english ? "Mail " : "邮箱"
+        case .workbench: return english ? "Work" : "办公"
+        case .toolbox: return english ? "Quick " : "效率"
         }
     }
 
-    public var titleAccent: String {
+    public func titleAccent(english: Bool) -> String {
         switch self {
-        case .music: return "播放"
-        case .focus: return "专注"
-        case .health: return "提醒"
-        case .shelf: return "空间"
-        case .todo: return "清单"
-        case .calendar: return "日程"
-        case .weather: return "天气"
-        case .timeIsland: return "之岛"
-        case .performance: return "性能"
-        case .wireless: return "设备"
-        case .aiQuota: return "额度"
-        case .mail: return "收件"
+        case .music: return english ? "Playing" : "播放"
+        case .focus: return english ? "Timer" : "专注"
+        case .health: return english ? "Care" : "提醒"
+        case .shelf: return english ? "Shelf" : "空间"
+        case .todo: return english ? "List" : "清单"
+        case .calendar: return english ? "Agenda" : "日程"
+        case .weather: return english ? "Weather" : "天气"
+        case .timeIsland: return english ? "Island" : "之岛"
+        case .performance: return english ? "Stats" : "性能"
+        case .wireless: return english ? "Power" : "设备"
+        case .aiQuota: return english ? "Quota" : "额度"
+        case .mail: return english ? "Inbox" : "收件"
+        case .workbench: return english ? "bench" : "工作台"
+        case .toolbox: return english ? "Tools" : "工具"
         }
     }
 
-    public var shortName: String {
+    public func shortName(english: Bool) -> String {
         switch self {
-        case .music: return "音乐"
-        case .focus: return "专注"
-        case .health: return "健康"
-        case .shelf: return "置物架"
-        case .todo: return "待办"
-        case .calendar: return "日程"
-        case .weather: return "天气"
-        case .timeIsland: return "时光岛"
-        case .performance: return "性能"
-        case .wireless: return "蓝牙"
-        case .aiQuota: return "额度"
-        case .mail: return "邮箱"
+        case .music: return english ? "Music" : "音乐"
+        case .focus: return english ? "Focus" : "专注"
+        case .health: return english ? "Health" : "健康"
+        case .shelf: return english ? "Shelf" : "置物架"
+        case .todo: return english ? "Todo" : "待办"
+        case .calendar: return english ? "Calendar" : "日程"
+        case .weather: return english ? "Weather" : "天气"
+        case .timeIsland: return english ? "Time" : "时光岛"
+        case .performance: return english ? "Stats" : "性能"
+        case .wireless: return english ? "Bluetooth" : "蓝牙"
+        case .aiQuota: return english ? "AI Quota" : "额度"
+        case .mail: return english ? "Mail" : "邮箱"
+        case .workbench: return english ? "Workbench" : "工作台"
+        case .toolbox: return english ? "Tools" : "工具"
         }
     }
 
@@ -195,16 +223,18 @@ public enum IslandPage: String, Codable, CaseIterable, Identifiable, Sendable {
         case .wireless: return "airpodspro"
         case .aiQuota: return "sparkles"
         case .mail: return "envelope.fill"
+        case .workbench: return "command.square.fill"
+        case .toolbox: return "wrench.and.screwdriver.fill"
         }
     }
 
-    /// Uniform fixed expanded dimensions (logical points) so flipping between all 12 pages has zero width/height jump.
+    /// Uniform fixed expanded dimensions (logical points) so flipping between all 14 pages has zero width/height jump.
     public static let unifiedExpandedSize = CGSize(width: 464, height: 232)
 
     /// Per-page adaptive expanded dimensions (used when the user opts out of uniform fixed sizing).
     public var expandedSize: CGSize {
         switch self {
-        case .weather, .calendar, .timeIsland, .aiQuota, .mail:
+        case .weather, .calendar, .timeIsland, .aiQuota, .mail, .workbench, .toolbox:
             return CGSize(width: 464, height: 232)
         case .performance:
             return CGSize(width: 464, height: 224)
@@ -310,10 +340,18 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var aiQuotaDecimalPlaces: Int = 2
     public var externalToastDuration: Double = 4.0
 
+    // v1.0.0: Language, Onboarding, Resident Perf Metric, World Clock & ICS Subscriptions
+    public var language: AppLanguage = .system
+    public var hasCompletedOnboarding: Bool = false
+    public var residentPerfMetric: ResidentPerfMetric = .cpu
+    public var worldClockCities: [WorldClockCity] = WorldClockCity.defaultCities
+    public var icsSubscriptions: [ICSSubscription] = []
+
     public var pageOrder: [IslandPage] = IslandPage.allCases
     public var enabledPages: [IslandPage] = IslandPage.allCases
     public var hasMigratedTimeIsland: Bool = true
     public var hasMigratedV06Pages: Bool = true
+    public var hasMigratedV10Pages: Bool = true
 
     // Focus
     public var focusMinutes: Int = 25
@@ -412,6 +450,14 @@ public struct AppSettings: Codable, Equatable, Sendable {
         let rawToastDur = (try? c.decodeIfPresent(Double.self, forKey: .externalToastDuration)) ?? d.externalToastDuration
         externalToastDuration = [4.0, 8.0, 12.0].contains(rawToastDur) ? rawToastDur : d.externalToastDuration
 
+        // v1.0.0 settings (existing configs upgrading from v0.x skip onboarding automatically)
+        language = (try? c.decodeIfPresent(AppLanguage.self, forKey: .language)) ?? d.language
+        hasCompletedOnboarding = (try? c.decodeIfPresent(Bool.self, forKey: .hasCompletedOnboarding)) ?? true
+        residentPerfMetric = (try? c.decodeIfPresent(ResidentPerfMetric.self, forKey: .residentPerfMetric)) ?? d.residentPerfMetric
+        let decodedWorldCities = (try? c.decodeIfPresent([WorldClockCity].self, forKey: .worldClockCities)) ?? d.worldClockCities
+        worldClockCities = decodedWorldCities.isEmpty ? WorldClockCity.defaultCities : decodedWorldCities
+        icsSubscriptions = (try? c.decodeIfPresent([ICSSubscription].self, forKey: .icsSubscriptions)) ?? d.icsSubscriptions
+
         var decodedOrder = (try? c.decodeIfPresent([IslandPage].self, forKey: .pageOrder)) ?? IslandPage.allCases
         for p in IslandPage.allCases where !decodedOrder.contains(p) {
             decodedOrder.append(p)
@@ -439,6 +485,17 @@ public struct AppSettings: Codable, Equatable, Sendable {
             }
         }
         hasMigratedV06Pages = true
+
+        let migratedV10Pages = (try? c.decodeIfPresent(Bool.self, forKey: .hasMigratedV10Pages)) ?? false
+        if !migratedV10Pages {
+            if !decodedEnabled.contains(.workbench) {
+                decodedEnabled.append(.workbench)
+            }
+            if !decodedEnabled.contains(.toolbox) {
+                decodedEnabled.append(.toolbox)
+            }
+        }
+        hasMigratedV10Pages = true
 
         enabledPages = decodedOrder.filter { decodedEnabled.contains($0) }
         if enabledPages.isEmpty { enabledPages = [.music] }
@@ -1063,13 +1120,25 @@ public struct ReleaseInfo: Equatable, Sendable {
     public var notes: String
     public var htmlURL: String
     public var dmgDownloadURL: String?
+    public var zipDownloadURL: String?
+    public var checksumsURL: String?
 
-    public init(tagName: String, title: String, notes: String, htmlURL: String, dmgDownloadURL: String? = nil) {
+    public init(
+        tagName: String,
+        title: String,
+        notes: String,
+        htmlURL: String,
+        dmgDownloadURL: String? = nil,
+        zipDownloadURL: String? = nil,
+        checksumsURL: String? = nil
+    ) {
         self.tagName = tagName
         self.title = title
         self.notes = notes
         self.htmlURL = htmlURL
         self.dmgDownloadURL = dmgDownloadURL
+        self.zipDownloadURL = zipDownloadURL
+        self.checksumsURL = checksumsURL
     }
 }
 
