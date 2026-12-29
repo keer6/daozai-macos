@@ -626,7 +626,7 @@ private struct CollapsedIslandContent: View {
 
     private func lyricsBar(line: String) -> some View {
         HStack(spacing: 8) {
-            if let data = vm.nowPlaying.artworkData, let nsImage = NSImage(data: data) {
+            if let nsImage = vm.nowPlayingArtworkImage {
                 Image(nsImage: nsImage)
                     .resizable()
                     .scaledToFill()
@@ -684,6 +684,20 @@ private struct CollapsedIslandContent: View {
                 .font(.system(size: 11, weight: .medium, design: .rounded).monospacedDigit())
                 .foregroundStyle(palette.secondaryText)
                 .lineLimit(1)
+
+            if let actionTitle = toast.actionTitle {
+                Button {
+                    vm.performToastAction(toast)
+                } label: {
+                    Text(actionTitle)
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6.5)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(accent))
+                }
+                .buttonStyle(.plain)
+            }
         }
         .padding(.horizontal, vm.settings.form == .notch ? 22 : 14)
         .frame(height: 30)

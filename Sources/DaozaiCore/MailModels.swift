@@ -80,6 +80,18 @@ public enum MailProvider: String, Codable, CaseIterable, Identifiable, Sendable 
         case .custom: return nil
         }
     }
+
+    public var webmailURL: String? {
+        switch self {
+        case .qq: return "https://mail.qq.com/"
+        case .netease163: return "https://mail.163.com/"
+        case .netease126: return "https://mail.126.com/"
+        case .exmail: return "https://exmail.qq.com/"
+        case .icloud: return "https://www.icloud.com/mail/"
+        case .gmail: return "https://mail.google.com/"
+        case .microsoft, .custom: return nil
+        }
+    }
 }
 
 public enum MailError: Error, LocalizedError, Equatable, Sendable {

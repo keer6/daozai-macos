@@ -73,6 +73,48 @@ public final class MediaService: @unchecked Sendable {
         }
     }
 
+    /// Brings the active media player app to the foreground when the user taps the album artwork.
+    public static func activatePlayer(sourceApp: String) {
+        let trimmed = sourceApp.trimmingCharacters(in: .whitespacesAndNewlines)
+        let candidateBundleIDs: [String]
+        switch trimmed {
+        case "Music":
+            candidateBundleIDs = ["com.apple.Music"]
+        case "Spotify":
+            candidateBundleIDs = ["com.spotify.client"]
+        case "", "Now Playing":
+            candidateBundleIDs = [
+                "com.netease.163music",
+                "com.tencent.QQMusicMac",
+                "com.apple.Music",
+                "com.spotify.client"
+            ]
+        default:
+            candidateBundleIDs = [trimmed]
+        }
+
+        let running = NSWorkspace.shared.runningApplications
+        for bid in candidateBundleIDs {
+            if let app = running.first(where: { $0.bundleIdentifier?.caseInsensitiveCompare(bid) == .orderedSame }) {
+                app.activate(options: [.activateAllWindows])
+                return
+            }
+        }
+        // Fallback: match localized app name
+        if !trimmed.isEmpty,
+           let app = running.first(where: { $0.localizedName?.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+            app.activate(options: [.activateAllWindows])
+            return
+        }
+        // Final fallback: launch first resolved application bundle
+        for bid in candidateBundleIDs {
+            if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bid) {
+                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+                return
+            }
+        }
+    }
+
     private func runMediaControl(_ bin: String, args: [String]) {
         workQueue.async {
             let proc = Process()

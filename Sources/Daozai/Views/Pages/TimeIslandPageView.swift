@@ -9,6 +9,14 @@ public struct TimeIslandPageView: View {
 
     @State private var selectedOffset: Int = 0
     @State private var windowStartOffset: Int = 0
+    @State private var isRoaming: Bool = false
+    @State private var roamTask: Task<Void, Never>? = nil
+
+    private static let shortTimeFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
 
     private var slots: [TimeSlot] {
         let now = Date()
@@ -66,6 +74,7 @@ public struct TimeIslandPageView: View {
                 ForEach(visibleSlice) { slot in
                     let selected = slot.offset == selectedOffset
                     Button {
+                        stopRoaming()
                         withAnimation(.easeInOut(duration: 0.16)) {
                             selectedOffset = slot.offset
                         }
@@ -104,6 +113,7 @@ public struct TimeIslandPageView: View {
                 }
 
                 Button {
+                    stopRoaming()
                     withAnimation(.easeInOut(duration: 0.18)) {
                         windowStartOffset = windowStartOffset == 0 ? 8 : 0
                         if selectedOffset < windowStartOffset || selectedOffset >= windowStartOffset + 8 {
@@ -139,6 +149,35 @@ public struct TimeIslandPageView: View {
             .frame(maxHeight: .infinity)
         }
         .padding(.horizontal, 4)
+        .onDisappear {
+            stopRoaming()
+        }
+    }
+
+    private func toggleRoaming() {
+        if isRoaming {
+            stopRoaming()
+            return
+        }
+        isRoaming = true
+        roamTask?.cancel()
+        roamTask = Task { @MainActor in
+            while !Task.isCancelled && isRoaming {
+                try? await Task.sleep(for: .milliseconds(850))
+                guard !Task.isCancelled && isRoaming else { break }
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    let next = (selectedOffset + 1) % 16
+                    selectedOffset = next
+                    windowStartOffset = next >= 8 ? 8 : 0
+                }
+            }
+        }
+    }
+
+    private func stopRoaming() {
+        isRoaming = false
+        roamTask?.cancel()
+        roamTask = nil
     }
 
     private func momentSummaryCard(slot: TimeSlot) -> some View {
@@ -158,7 +197,24 @@ public struct TimeIslandPageView: View {
                         .foregroundStyle(skyAccent(hour: slot.hour))
                 }
                 Spacer(minLength: 0)
-                if selectedOffset != 0 {
+                Button {
+                    toggleRoaming()
+                } label: {
+                    HStack(spacing: 2.5) {
+                        Image(systemName: isRoaming ? "pause.fill" : "play.fill")
+                            .font(.system(size: 7.5, weight: .bold))
+                        Text(isRoaming ? "停止" : "漫游")
+                            .font(.system(size: 8.5, weight: .semibold))
+                    }
+                    .foregroundStyle(isRoaming ? .white : skyAccent(hour: slot.hour))
+                    .padding(.horizontal, 5.5)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(isRoaming ? skyAccent(hour: slot.hour) : skyAccent(hour: slot.hour).opacity(0.16)))
+                }
+                .buttonStyle(.plain)
+                .help("自动漫游预览全天晴雨昼夜变化")
+
+                if selectedOffset != 0 && !isRoaming {
                     Button("回现在") {
                         withAnimation(.easeInOut(duration: 0.16)) {
                             windowStartOffset = 0
@@ -166,7 +222,7 @@ public struct TimeIslandPageView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 8.5, weight: .semibold))
                     .foregroundStyle(DaozaiColors.blue)
                 }
             }
@@ -270,6 +326,18 @@ public struct TimeIslandPageView: View {
                                 .foregroundStyle(palette.primaryText)
                                 .lineLimit(1)
                             Spacer(minLength: 0)
+                            if let url = ev.meetingURL {
+                                Button("入会") {
+                                    vm.openMeetingURL(url)
+                                }
+                                .buttonStyle(.plain)
+                                .font(.system(size: 8.5, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5.5)
+                                .padding(.vertical, 1.5)
+                                .background(Capsule().fill(DaozaiColors.green))
+                                .help("一键打开 \(ev.meetingProvider ?? "会议")")
+                            }
                         }
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3.5)
@@ -339,9 +407,7 @@ public struct TimeIslandPageView: View {
     }
 
     private func shortTime(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm"
-        return fmt.string(from: date)
+        Self.shortTimeFmt.string(from: date)
     }
 }
 

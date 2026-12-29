@@ -73,16 +73,26 @@ public struct WirelessPageView: View {
 
             if let left = device.leftBattery, let right = device.rightBattery {
                 Text("L \(left)% · R \(right)%")
-                    .font(.system(size: 10.5, weight: .bold, design: .rounded))
+                    .font(.system(size: 10.5, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(ringColor)
             } else if let bat {
                 Text("\(bat)%")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .font(.system(size: 12, weight: .bold, design: .rounded).monospacedDigit())
                     .foregroundStyle(ringColor)
             } else {
                 Text("已连接")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(DaozaiColors.link)
+            }
+
+            if let caseBat = device.caseBattery {
+                Text("充电盒 \(caseBat)%")
+                    .font(.system(size: 9, weight: .medium, design: .rounded).monospacedDigit())
+                    .foregroundStyle(palette.dimText)
+            } else if device.isBatteryCached {
+                Text("上次读取")
+                    .font(.system(size: 8.5, weight: .medium))
+                    .foregroundStyle(palette.dimText)
             }
 
             Text(device.name)

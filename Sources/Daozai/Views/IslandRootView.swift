@@ -4,6 +4,8 @@ import DaozaiCore
 
 public struct IslandRootView: View {
     @ObservedObject var viewModel: DaozaiViewModel
+    @State private var hoveredDotPage: IslandPage? = nil
+    @State private var dotHoverTask: Task<Void, Never>? = nil
 
     public init(viewModel: DaozaiViewModel) {
         self.viewModel = viewModel
@@ -51,12 +53,22 @@ public struct IslandRootView: View {
                     && viewModel.activeToast == nil
                     && !viewModel.shouldShowCollapsedLyrics,
                 cloudTint: viewModel.cloudTint,
-                normalizedCursor: viewModel.normalizedCursor
+                normalizedCursor: viewModel.normalizedCursor,
+                animationTime: viewModel.animationTime
             )
 
             if viewModel.isExpanded {
-                expandedShell(palette: palette)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: scaleAnchor)))
+                ZStack(alignment: .bottom) {
+                    expandedShell(palette: palette)
+
+                    if let toast = viewModel.activeToast {
+                        expandedToastBanner(toast, palette: palette)
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, 16)
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: scaleAnchor)))
             } else {
                 CollapsedIslandView(
                     vm: viewModel,
@@ -81,6 +93,9 @@ public struct IslandRootView: View {
             }
             Button(viewModel.keepAwakeActive ? "关闭保持亮屏（防休眠）" : "开启保持亮屏（防休眠）") {
                 viewModel.toggleKeepAwake()
+            }
+            Button(viewModel.settings.clickThroughEnabled ? "关闭鼠标穿透" : "开启鼠标穿透（防误触）") {
+                viewModel.toggleClickThrough()
             }
             Divider()
             Button("设置…") {
@@ -323,6 +338,8 @@ public struct IslandRootView: View {
                         AIQuotaPageView(
                             store: viewModel.aiQuotaStore,
                             palette: palette,
+                            decimalPlaces: viewModel.settings.aiQuotaDecimalPlaces,
+                            refreshMinutes: viewModel.settings.aiQuotaRefreshMinutes,
                             onOpenSettings: { viewModel.openSettings() }
                         )
                     case .mail:
@@ -349,28 +366,114 @@ public struct IslandRootView: View {
             .padding(.leading, leadingInset + 4)
             .padding(.trailing, trailingInset + 4)
 
-            // Bottom page indicator dots (clickable!)
+            // Bottom page indicator dots (clickable + optional hover-to-switch!)
             if viewModel.enabledPages.count > 1 {
                 HStack(spacing: 5) {
                     ForEach(viewModel.enabledPages) { page in
                         let active = page == viewModel.currentPage
+                        let hovered = hoveredDotPage == page
                         Button {
+                            dotHoverTask?.cancel()
                             viewModel.selectPage(page)
                         } label: {
                             Capsule()
-                                .fill(active ? palette.primaryText : palette.dimText.opacity(0.45))
-                                .frame(width: active ? 14 : 4.5, height: 4.5)
+                                .fill(active ? palette.primaryText : (hovered ? palette.secondaryText : palette.dimText.opacity(0.45)))
+                                .frame(width: active ? 14 : (hovered ? 7.5 : 4.5), height: 4.5)
+                                .padding(.vertical, 3)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                         .help(page.shortName)
+                        .onHover { inside in
+                            if inside {
+                                hoveredDotPage = page
+                                if viewModel.settings.hoverPageDotsToSwitch && page != viewModel.currentPage {
+                                    dotHoverTask?.cancel()
+                                    dotHoverTask = Task { @MainActor in
+                                        try? await Task.sleep(for: .milliseconds(140))
+                                        guard !Task.isCancelled, hoveredDotPage == page else { return }
+                                        viewModel.selectPage(page)
+                                    }
+                                }
+                            } else {
+                                if hoveredDotPage == page {
+                                    hoveredDotPage = nil
+                                    dotHoverTask?.cancel()
+                                }
+                            }
+                        }
                     }
                 }
-                .padding(.top, 5)
-                .padding(.bottom, bottomInset)
+                .padding(.top, 2)
+                .padding(.bottom, max(2, bottomInset - 3))
             } else {
                 Spacer().frame(height: bottomInset)
             }
         }
+    }
+
+    private func expandedToastBanner(_ toast: IslandToast, palette: SkinPalette) -> some View {
+        let accent = DaozaiColors.fromHex(toast.accentHex)
+        return HStack(spacing: 7) {
+            Image(systemName: toast.icon)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(accent)
+
+            Text(toast.title)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(palette.primaryText)
+                .lineLimit(1)
+
+            if let progress = toast.progress {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(palette.trackBackground)
+                        Capsule()
+                            .fill(accent)
+                            .frame(width: max(4, geo.size.width * CGFloat(max(0, min(1, progress)))))
+                    }
+                }
+                .frame(width: 64, height: 4.5)
+            }
+
+            if !toast.detail.isEmpty {
+                Text(toast.detail)
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
+                    .foregroundStyle(palette.secondaryText)
+                    .lineLimit(1)
+            }
+
+            if let actionTitle = toast.actionTitle {
+                Button {
+                    viewModel.performToastAction(toast)
+                } label: {
+                    Text(actionTitle)
+                        .font(.system(size: 9.5, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2.5)
+                        .background(Capsule().fill(accent))
+                }
+                .buttonStyle(.plain)
+            }
+
+            Button {
+                viewModel.dismissToast()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(palette.dimText)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 6)
+        .background(
+            Capsule()
+                .fill(palette.isLight ? Color.white.opacity(0.94) : Color(red: 24/255, green: 24/255, blue: 28/255).opacity(0.94))
+                .overlay(Capsule().stroke(accent.opacity(0.45), lineWidth: 1))
+                .shadow(color: Color.black.opacity(0.28), radius: 10, x: 0, y: 4)
+        )
     }
 
     private func updateShelfHorizontalRect(geo: GeometryProxy) {

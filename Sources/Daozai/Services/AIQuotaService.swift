@@ -438,6 +438,15 @@ public final class AIQuotaStore: ObservableObject {
         persistConfig()
     }
 
+    public func moveAccount(id: String, by delta: Int) {
+        guard let fromIdx = accounts.firstIndex(where: { $0.id == id }) else { return }
+        let targetIdx = max(0, min(accounts.count - 1, fromIdx + delta))
+        guard fromIdx != targetIdx else { return }
+        let item = accounts.remove(at: fromIdx)
+        accounts.insert(item, at: targetIdx)
+        persistConfig()
+    }
+
     public func toggleEnabled(id: String) {
         guard let idx = accounts.firstIndex(where: { $0.id == id }) else { return }
         accounts[idx].enabled.toggle()

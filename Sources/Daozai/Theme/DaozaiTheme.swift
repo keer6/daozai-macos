@@ -125,6 +125,28 @@ public struct SkinPalette {
             trackBackground = Color.white.opacity(0.14)
             strokeBorder = Color.white.opacity(0.22)
             petInk = .white
+
+        case .snowfall:
+            primaryText = Color(red: 244/255, green: 248/255, blue: 1.0)
+            secondaryText = Color(red: 194/255, green: 210/255, blue: 234/255)
+            dimText = Color(red: 146/255, green: 168/255, blue: 198/255)
+            cardBackground = Color(red: 20/255, green: 30/255, blue: 48/255).opacity(0.62)
+            buttonBackground = Color.white.opacity(0.14)
+            buttonHover = Color.white.opacity(0.22)
+            trackBackground = Color.white.opacity(0.14)
+            strokeBorder = Color(red: 196/255, green: 224/255, blue: 1.0).opacity(0.24)
+            petInk = Color(red: 244/255, green: 248/255, blue: 1.0)
+
+        case .gentleRain:
+            primaryText = Color(red: 238/255, green: 248/255, blue: 248/255)
+            secondaryText = Color(red: 176/255, green: 204/255, blue: 210/255)
+            dimText = Color(red: 132/255, green: 162/255, blue: 170/255)
+            cardBackground = Color(red: 16/255, green: 30/255, blue: 36/255).opacity(0.64)
+            buttonBackground = Color.white.opacity(0.13)
+            buttonHover = Color.white.opacity(0.21)
+            trackBackground = Color.white.opacity(0.13)
+            strokeBorder = Color(red: 146/255, green: 218/255, blue: 228/255).opacity(0.22)
+            petInk = Color(red: 238/255, green: 248/255, blue: 248/255)
         }
     }
 }

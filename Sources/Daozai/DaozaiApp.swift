@@ -192,6 +192,11 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         awakeItem.state = viewModel.keepAwakeActive ? .on : .off
         menu.addItem(awakeItem)
 
+        let passThroughItem = NSMenuItem(title: "鼠标穿透模式（防误触）", action: #selector(toggleClickThrough), keyEquivalent: "")
+        passThroughItem.target = self
+        passThroughItem.state = viewModel.settings.clickThroughEnabled ? .on : .off
+        menu.addItem(passThroughItem)
+
         menu.addItem(.separator())
 
         // Display selector submenu
@@ -296,6 +301,10 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         viewModel.toggleKeepAwake()
     }
 
+    @objc private func toggleClickThrough() {
+        viewModel.toggleClickThrough()
+    }
+
     @objc private func checkForUpdates() {
         viewModel.checkForUpdates(userInitiated: true)
         openSettingsWindow()
@@ -329,12 +338,13 @@ public final class DaozaiAppDelegate: NSObject, NSApplicationDelegate {
         if settingsWindow == nil {
             let contentView = SettingsView(vm: viewModel)
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 680, height: 520),
-                styleMask: [.titled, .closable, .miniaturizable],
+                contentRect: NSRect(x: 0, y: 0, width: 720, height: 560),
+                styleMask: [.titled, .closable, .miniaturizable, .resizable],
                 backing: .buffered,
                 defer: false
             )
             window.title = "岛仔设置"
+            window.minSize = NSSize(width: 680, height: 500)
             window.center()
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: contentView)

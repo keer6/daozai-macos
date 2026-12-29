@@ -26,7 +26,13 @@ public struct MusicPageView: View {
                     // Left: Artwork + Title/Artist + Seekable Progress bar
                     VStack(alignment: .leading, spacing: 8) {
                         HStack(spacing: 10) {
-                            artworkView(track: track)
+                            Button {
+                                vm.activateMediaPlayer()
+                            } label: {
+                                artworkView(track: track)
+                            }
+                            .buttonStyle(.plain)
+                            .help(track.hasTrack ? "点击唤起播放器" : "点击打开音乐播放器")
 
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(track.hasTrack ? track.title : "暂未播放音乐")
@@ -305,7 +311,7 @@ public struct MusicPageView: View {
 
     @ViewBuilder
     private func artworkView(track: NowPlayingTrack) -> some View {
-        if let data = track.artworkData, let img = NSImage(data: data) {
+        if let img = vm.nowPlayingArtworkImage {
             Image(nsImage: img)
                 .resizable()
                 .scaledToFill()

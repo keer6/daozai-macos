@@ -370,6 +370,7 @@ public extension IslandHitGeometry {
     }
 
     /// Edge-aware strict hover-to-expand rect while collapsed.
+    /// When `isMinimal == true`, widens the tiny 14pt strip gently to 24pt along the docked edge so waking feels effortless.
     static func collapsedHoverExpandRect(
         canvasSize: CGSize,
         activeSize: CGSize,
@@ -378,10 +379,21 @@ public extension IslandHitGeometry {
         hasHardwareNotch: Bool,
         hardwareNotchHeight: CGFloat,
         isNotchForm: Bool,
-        hasActiveToast: Bool
+        hasActiveToast: Bool,
+        isMinimal: Bool = false
     ) -> CGRect {
         guard !hasActiveToast else { return .null }
         if dockEdge == .top {
+            if isMinimal && !(hasHardwareNotch && isNotchForm) {
+                let width = max(84, activeSize.width + 20)
+                let height = max(24, max(0, edgeOffset) + activeSize.height + 6)
+                return CGRect(
+                    x: canvasSize.width / 2.0 - width / 2.0,
+                    y: 0,
+                    width: width,
+                    height: height
+                )
+            }
             return collapsedHoverExpandRect(
                 canvasWidth: canvasSize.width,
                 activeSize: activeSize,
@@ -393,9 +405,9 @@ public extension IslandHitGeometry {
             )
         }
 
-        let insetY: CGFloat = 4
-        let height = max(44, activeSize.height - insetY * 2)
-        let width = max(0, edgeOffset) + min(activeSize.width, 36)
+        let insetY: CGFloat = isMinimal ? -10 : 4
+        let height = max(isMinimal ? 76 : 44, activeSize.height - insetY * 2)
+        let width = max(0, edgeOffset) + (isMinimal ? max(24, activeSize.width + 8) : min(activeSize.width, 36))
         let centerY = canvasSize.height / 2.0
         let x: CGFloat = (dockEdge == .left) ? 0 : (canvasSize.width - width)
         return CGRect(x: x, y: centerY - height / 2.0, width: width, height: height)
@@ -645,5 +657,28 @@ public struct FileDragSessionTracker: Equatable, Sendable {
         }
 
         return isExternalFileDragActive
+    }
+}
+
+// MARK: - Screen-Fit Scale Guard
+
+public enum ScreenFitScaleCalculator {
+    /// Clamps user scale (`0.8...1.4`) so the expanded island panel never overflows narrow or low-height displays.
+    public static func clampedScale(
+        requestedScale: Double,
+        canvasSize: CGSize,
+        screenVisibleSize: CGSize,
+        margin: CGFloat = 24
+    ) -> CGFloat {
+        let base = CGFloat(max(0.8, min(1.4, requestedScale)))
+        guard screenVisibleSize.width > margin * 2,
+              screenVisibleSize.height > margin * 2,
+              canvasSize.width > 0,
+              canvasSize.height > 0
+        else { return base }
+        let maxW = (screenVisibleSize.width - margin * 2) / canvasSize.width
+        let maxH = (screenVisibleSize.height - margin * 2) / canvasSize.height
+        let fit = min(maxW, maxH)
+        return max(0.65, min(base, fit))
     }
 }

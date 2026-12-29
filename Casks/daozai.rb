@@ -1,6 +1,6 @@
 cask "daozai" do
-  version "0.6.1"
-  sha256 "3829e7be210862748cfa09812ee7c80168e807c80dfe6291d6a5c08201df1deb"
+  version "0.7.0"
+  sha256 "ab8d77fbe36fd7efc7beac07c71a5901085aabfa1853087d2a03ace58de4852c"
 
   url "https://github.com/keer6/daozai-macos/releases/download/v#{version}/Daozai-v#{version}-macos-universal.dmg"
   name "岛仔 Daozai for macOS"

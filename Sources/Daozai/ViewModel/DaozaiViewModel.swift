@@ -89,8 +89,12 @@ public final class DaozaiViewModel: ObservableObject {
             if oldValue.isPlaying != nowPlaying.isPlaying {
                 updateFrameTimerRateIfNeeded()
             }
+            if oldValue.artworkData != nowPlaying.artworkData {
+                nowPlayingArtworkImage = nowPlaying.artworkData.flatMap { NSImage(data: $0) }
+            }
         }
     }
+    @Published public var nowPlayingArtworkImage: NSImage? = nil
     @Published public var lyrics: ParsedLyrics = ParsedLyrics()
     @Published public var lyricsLoading: Bool = false
     @Published public var systemVolume: Double = 0.5
@@ -195,12 +199,25 @@ public final class DaozaiViewModel: ObservableObject {
     private var lastPetThermalCheckAt: Date = .distantPast
     private var cachedThermalHotUsage: Double = 0
     private var alertedCalendarEventIDs: Set<String> = []
-    private var knownBluetoothDeviceIDs: Set<String> = []
+    private var bluetoothBatteryCache = BluetoothBatteryCache()
     private var lowBatteryAlertedIDs: Set<String> = []
-    private var bluetoothWarmedUp: Bool = false
+    private var lastDayKey: String = TodoItem.dayKey(for: Date())
+    private var lastSleepAt: Date? = nil
     private var topProcessSampling: Bool = false
     private var lastHandledFreshCodeSignature: String = ""
     private var cancellables: Set<AnyCancellable> = []
+    private var workspaceObservers: [NSObjectProtocol] = []
+
+    private static let clock24Formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+    private static let clock12Formatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "h:mm"
+        return f
+    }()
 
     public init(previewMode: Bool = false) {
         self.previewMode = previewMode
@@ -254,8 +271,35 @@ public final class DaozaiViewModel: ObservableObject {
         updateClockStrings()
         refreshCalendarEvents()
         bindServices()
+        observeSystemSleepWake()
         startTimers()
         requestInitialData()
+    }
+
+    private func observeSystemSleepWake() {
+        let nc = NSWorkspace.shared.notificationCenter
+        let sleepObs = nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                self?.lastSleepAt = Date()
+            }
+        }
+        let wakeObs = nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self else { return }
+                let now = Date()
+                if let slept = self.lastSleepAt, now.timeIntervalSince(slept) >= 15 * 60 {
+                    self.standSecondsElapsed = 0
+                    self.lastStandReminderAt = now
+                }
+                self.lastSleepAt = nil
+                self.handleMidnightRolloverIfNeeded(now: now)
+                self.refreshCalendarEvents()
+                self.refreshWeather()
+                self.refreshBluetooth()
+                self.updateFrameTimerRateIfNeeded()
+            }
+        }
+        workspaceObservers = [sleepObs, wakeObs]
     }
 
     // MARK: - Computed Layout Metrics
@@ -296,11 +340,12 @@ public final class DaozaiViewModel: ObservableObject {
             return CGSize(width: 36, height: sideCollapsedHeight())
         }
 
-        if activeToast != nil {
+        if let toast = activeToast {
+            let actionExtra: CGFloat = toast.actionTitle != nil ? 58 : 0
             if notchActive {
-                return CGSize(width: max(hardwareNotchWidth + 110, 310), height: wingH + 30)
+                return CGSize(width: max(hardwareNotchWidth + 110, 310) + actionExtra, height: wingH + 30)
             }
-            return CGSize(width: settings.form == .notch ? 290 : 262, height: 32)
+            return CGSize(width: (settings.form == .notch ? 290 : 262) + actionExtra, height: 32)
         }
 
         if shouldShowCollapsedLyrics {
@@ -588,7 +633,47 @@ public final class DaozaiViewModel: ObservableObject {
         }
     }
 
-    // MARK: - Toast HUD
+    // MARK: - Toast HUD & Meeting Quiet Mode
+
+    /// Returns the currently active scheduled calendar event that includes a video meeting link.
+    public var activeMeetingEvent: CalendarEventItem? {
+        let now = Date()
+        return calendarEvents.first { ev in
+            !ev.isAllDay
+                && ev.meetingURL != nil
+                && ev.startDate <= now
+                && ev.endDate > now
+        }
+    }
+
+    /// True when meeting quiet mode is enabled and user is inside a live meeting or active camera/mic call.
+    public var isInMeetingQuietMode: Bool {
+        guard settings.autoQuietDuringMeetings else { return false }
+        return activeMeetingEvent != nil || cameraInUse || microphoneInUse
+    }
+
+    public func openMeetingURL(_ urlString: String) {
+        guard let url = URL(string: urlString),
+              url.scheme?.lowercased() == "https"
+        else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    public func performToastAction(_ toast: IslandToast) {
+        if let urlStr = toast.actionURL {
+            openMeetingURL(urlStr)
+            dismissToast()
+        } else if let copyText = toast.actionCopyText {
+            copyVerificationCode(copyText)
+        }
+    }
+
+    public func dismissToast() {
+        toastDismissTask?.cancel()
+        withAnimation(.spring(response: 0.22, dampingFraction: 0.90)) {
+            activeToast = nil
+        }
+    }
 
     public func showToast(_ toast: IslandToast) {
         toastDismissTask?.cancel()
@@ -606,6 +691,21 @@ public final class DaozaiViewModel: ObservableObject {
                 }
             }
         }
+    }
+
+    public func toggleClickThrough() {
+        settings.clickThroughEnabled.toggle()
+        if settings.clickThroughEnabled && isExpanded {
+            isPinnedOpen = false
+            collapse()
+        }
+        showToast(IslandToast(
+            icon: settings.clickThroughEnabled ? "cursorarrow.click.badge.clock" : "cursorarrow.rays",
+            title: settings.clickThroughEnabled ? "鼠标穿透已开启" : "鼠标穿透已关闭",
+            detail: settings.clickThroughEnabled ? "可用快捷键或菜单栏恢复交互" : "已恢复正常悬停与点击",
+            accentHex: settings.clickThroughEnabled ? "#FFC43D" : "#3EACF8",
+            duration: 2.6
+        ))
     }
 
     // MARK: - Media Actions
@@ -636,6 +736,10 @@ public final class DaozaiViewModel: ObservableObject {
         nowPlaying.position = seconds
         nowPlaying.sampledAt = Date()
         mediaService.seek(sourceApp: nowPlaying.sourceApp, to: seconds)
+    }
+
+    public func activateMediaPlayer() {
+        MediaService.activatePlayer(sourceApp: nowPlaying.sourceApp)
     }
 
     public func adjustLyricsOffset(by delta: Double) {
@@ -816,6 +920,21 @@ public final class DaozaiViewModel: ObservableObject {
         DaozaiStorage.save(shelfItems, to: "shelf.json")
     }
 
+    public func removeShelfItems(ids: Set<UUID>) {
+        guard !ids.isEmpty else { return }
+        shelfItems.removeAll { ids.contains($0.id) }
+        DaozaiStorage.save(shelfItems, to: "shelf.json")
+    }
+
+    public func moveShelfItem(_ item: ShelfItem, by delta: Int) {
+        guard let fromIdx = shelfItems.firstIndex(where: { $0.id == item.id }) else { return }
+        let targetIdx = max(0, min(shelfItems.count - 1, fromIdx + delta))
+        guard fromIdx != targetIdx else { return }
+        let moved = shelfItems.remove(at: fromIdx)
+        shelfItems.insert(moved, at: targetIdx)
+        DaozaiStorage.save(shelfItems, to: "shelf.json")
+    }
+
     public func clearShelf() {
         shelfItems.removeAll()
         DaozaiStorage.save(shelfItems, to: "shelf.json")
@@ -880,6 +999,48 @@ public final class DaozaiViewModel: ObservableObject {
     public func removeTodo(_ item: TodoItem) {
         todos.removeAll { $0.id == item.id }
         DaozaiStorage.save(todos, to: "todos.json")
+    }
+
+    public func moveTodo(_ item: TodoItem, by delta: Int) {
+        guard let fromIdx = todos.firstIndex(where: { $0.id == item.id }) else { return }
+        let targetIdx = max(0, min(todos.count - 1, fromIdx + delta))
+        guard fromIdx != targetIdx else { return }
+        let moved = todos.remove(at: fromIdx)
+        todos.insert(moved, at: targetIdx)
+        DaozaiStorage.save(todos, to: "todos.json")
+    }
+
+    public func clearCompletedTodos() {
+        let before = todos.count
+        todos.removeAll(where: \.completed)
+        if todos.count != before {
+            DaozaiStorage.save(todos, to: "todos.json")
+        }
+    }
+
+    @discardableResult
+    public func addTodosFromExtractedLines(_ lines: [String]) -> Int {
+        var added = 0
+        for line in lines.reversed() {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                  !todos.contains(where: { $0.title.caseInsensitiveCompare(trimmed) == .orderedSame && !$0.completed })
+            else { continue }
+            todos.insert(TodoItem(title: trimmed, repeatRule: .none), at: 0)
+            added += 1
+        }
+        if added > 0 {
+            DaozaiStorage.save(todos, to: "todos.json")
+            petEngine.react(.happy, duration: 2.0)
+            showToast(IslandToast(
+                icon: "checklist",
+                title: "已添加 \(added) 条待办",
+                detail: "可在待办清单页查看",
+                accentHex: "#30D158",
+                duration: 2.4
+            ))
+        }
+        return added
     }
 
     // MARK: - Calendar Actions
@@ -972,28 +1133,28 @@ public final class DaozaiViewModel: ObservableObject {
     public func refreshBluetooth() {
         guard !previewMode, !screenLocked, !bluetoothScanning else { return }
         bluetoothScanning = true
-        bluetoothService.scanDevices { [weak self] devices in
+        bluetoothService.scanDevices { [weak self] scanned in
             Task { @MainActor in
                 guard let self else { return }
-                let currentIDs = Set(devices.map(\.id))
-                if self.bluetoothWarmedUp && self.settings.bluetoothConnectToast && !self.screenLocked {
-                    let newlyConnected = devices.filter { !self.knownBluetoothDeviceIDs.contains($0.id) }
-                    if let first = newlyConnected.first {
-                        let detail: String
-                        if let pct = first.primaryBattery {
-                            detail = "已连接 · 电量 \(pct)%"
-                        } else {
-                            detail = "蓝牙已连接"
-                        }
-                        self.showToast(IslandToast(
-                            icon: first.kind.sfSymbol,
-                            title: first.name,
-                            detail: detail,
-                            progress: first.primaryBattery.map { Double($0) / 100.0 },
-                            accentHex: "#30D158",
-                            duration: 3.2
-                        ))
+                let now = Date()
+                let (devices, toastCandidates) = self.bluetoothBatteryCache.merge(scanned: scanned, now: now)
+
+                if self.settings.bluetoothConnectToast && !self.screenLocked,
+                   let first = toastCandidates.first {
+                    let detail: String
+                    if let pct = first.primaryBattery {
+                        detail = "已连接 · 电量 \(pct)%"
+                    } else {
+                        detail = "蓝牙已连接"
                     }
+                    self.showToast(IslandToast(
+                        icon: first.kind.sfSymbol,
+                        title: first.name,
+                        detail: detail,
+                        progress: first.primaryBattery.map { Double($0) / 100.0 },
+                        accentHex: "#30D158",
+                        duration: 3.2
+                    ))
                 }
                 if self.settings.bluetoothLowBatteryAlert && !self.screenLocked {
                     for dev in devices {
@@ -1008,15 +1169,13 @@ public final class DaozaiViewModel: ObservableObject {
                                 detail: "剩余 \(pct)% · 请及时充电",
                                 progress: Double(pct) / 100.0,
                                 accentHex: "#FF8A3D",
-                                duration: 4.0
+                                duration: self.settings.externalToastDuration
                             ))
                             self.sendLocalNotification(title: "\(dev.name) 电量偏低", body: "剩余电量仅 \(pct)%，请及时充电。")
                             break
                         }
                     }
                 }
-                self.knownBluetoothDeviceIDs = currentIDs
-                self.bluetoothWarmedUp = true
                 self.bluetoothDevices = devices
                 self.bluetoothScanning = false
             }
@@ -1089,12 +1248,15 @@ public final class DaozaiViewModel: ObservableObject {
             self?.clipboardEntries = items
         }
         clipboardService.onVerificationCodeDetected = { [weak self] code in
-            self?.showToast(IslandToast(
+            guard let self else { return }
+            self.showToast(IslandToast(
                 icon: "key.fill",
                 title: "已识别验证码",
                 detail: code,
                 accentHex: "#30D158",
-                duration: 3.5
+                duration: self.settings.externalToastDuration,
+                actionTitle: "复制",
+                actionCopyText: code
             ))
         }
         if settings.clipboardEnabled {
@@ -1182,14 +1344,14 @@ public final class DaozaiViewModel: ObservableObject {
             guard let self else { return }
             self.unreadBadges = current
             self.accessibilityTrusted = self.dockBadgeService.accessibilityTrusted
-            if let newest = increased.first, !self.screenLocked {
+            if let newest = increased.first, !self.screenLocked, !self.isInMeetingQuietMode {
                 self.petEngine.react(.happy, duration: 2.0)
                 self.showToast(IslandToast(
                     icon: newest.kind.symbolName,
                     title: "\(newest.kind.displayName)新消息",
                     detail: "\(newest.label) 条未读",
                     accentHex: newest.kind.accentHex,
-                    duration: 3.0
+                    duration: self.settings.externalToastDuration
                 ))
             }
         }
@@ -1249,7 +1411,9 @@ public final class DaozaiViewModel: ObservableObject {
             title: settings.mailAutoCopyCode ? "已自动复制验证码" : "收到邮件验证码",
             detail: "\(fresh.code) · \(fresh.account)",
             accentHex: "#3EACF8",
-            duration: 4.5
+            duration: max(4.5, settings.externalToastDuration),
+            actionTitle: settings.mailAutoCopyCode ? nil : "复制",
+            actionCopyText: settings.mailAutoCopyCode ? nil : fresh.code
         ))
         if settings.mailNotifyNewCode {
             sendLocalNotification(
@@ -1398,15 +1562,41 @@ public final class DaozaiViewModel: ObservableObject {
         updateFrameTimerRateIfNeeded()
     }
 
+    private func handleMidnightRolloverIfNeeded(now: Date) {
+        let todayKey = TodoItem.dayKey(for: now)
+        guard todayKey != lastDayKey else { return }
+        lastDayKey = todayKey
+
+        let prevWaterDay = water.dayKey
+        water.resetIfNewDay(now: now)
+        if water.dayKey != prevWaterDay {
+            DaozaiStorage.save(water, to: "water.json")
+        }
+
+        var todosChanged = false
+        for idx in todos.indices {
+            let before = todos[idx].completed
+            todos[idx].resetIfNeeded(for: now)
+            if todos[idx].completed != before {
+                todosChanged = true
+            }
+        }
+        if todosChanged {
+            DaozaiStorage.save(todos, to: "todos.json")
+        }
+
+        alertedCalendarEventIDs.removeAll()
+        selectedCalendarDay = now
+        calendarMonth = now
+        refreshCalendarEvents()
+    }
+
     private func stepSecond() {
         updateClockStrings()
 
-        // Daily reset checks
+        // Daily rollover checks (persists reset water/todos & refreshes calendar on midnight crossing)
         let now = Date()
-        water.resetIfNewDay(now: now)
-        for idx in todos.indices {
-            todos[idx].resetIfNeeded(for: now)
-        }
+        handleMidnightRolloverIfNeeded(now: now)
 
         // Pomodoro countdown
         if pomodoroRunning {
@@ -1432,31 +1622,37 @@ public final class DaozaiViewModel: ObservableObject {
 
         guard !screenLocked else { return }
 
-        // Water & Stand reminders
+        // Water & Stand reminders (respects meeting quiet mode)
         if settings.waterReminderEnabled,
            now.timeIntervalSince(lastWaterReminderAt) >= Double(max(15, settings.waterReminderMinutes) * 60),
            water.consumedML < settings.waterGoalML {
             lastWaterReminderAt = now
-            showToast(IslandToast(icon: "drop.fill", title: "该喝水啦", detail: "目标 \(settings.waterGoalML) ml", accentHex: "#3EACF8", duration: 4.0))
-            sendLocalNotification(title: "岛仔饮水提醒", body: "记得喝一口水，保持状态！")
+            if !isInMeetingQuietMode {
+                showToast(IslandToast(icon: "drop.fill", title: "该喝水啦", detail: "目标 \(settings.waterGoalML) ml", accentHex: "#3EACF8", duration: settings.externalToastDuration))
+                NSSound(named: "Tink")?.play()
+                sendLocalNotification(title: "岛仔饮水提醒", body: "记得喝一口水，保持状态！")
+            }
         }
 
         standSecondsElapsed += 1
         if settings.standReminderEnabled,
            now.timeIntervalSince(lastStandReminderAt) >= Double(max(15, settings.standReminderMinutes) * 60) {
             lastStandReminderAt = now
-            showToast(IslandToast(icon: "figure.stand", title: "该起来活动了", detail: "已经坐了 \(settings.standReminderMinutes) 分钟", accentHex: "#46C87D", duration: 4.0))
-            sendLocalNotification(title: "岛仔久坐提醒", body: "站起来伸个懒腰，远眺一下吧！")
+            if !isInMeetingQuietMode {
+                showToast(IslandToast(icon: "figure.stand", title: "该起来活动了", detail: "已经坐了 \(settings.standReminderMinutes) 分钟", accentHex: "#46C87D", duration: settings.externalToastDuration))
+                NSSound(named: "Tink")?.play()
+                sendLocalNotification(title: "岛仔久坐提醒", body: "站起来伸个懒腰，远眺一下吧！")
+            }
         }
 
         // Privacy hardware indicators (Camera / Microphone) every 2s
-        if settings.privacyIndicatorsEnabled && (Int(now.timeIntervalSince1970) % 2 == 0) {
+        if (settings.privacyIndicatorsEnabled || settings.autoQuietDuringMeetings) && (Int(now.timeIntervalSince1970) % 2 == 0) {
             let privacy = MediaPrivacyMonitor.sample()
             if privacy.cameraInUse != cameraInUse { cameraInUse = privacy.cameraInUse }
             if privacy.microphoneInUse != microphoneInUse { microphoneInUse = privacy.microphoneInUse }
         }
 
-        // Upcoming calendar event alert check (every 30s)
+        // Upcoming calendar event alert check (every 30s) — with one-click Join button when meeting URL is detected!
         if settings.upcomingEventAlertMinutes > 0, now.timeIntervalSince(lastEventCheckAt) >= 30 {
             lastEventCheckAt = now
             let windowSec = Double(settings.upcomingEventAlertMinutes * 60)
@@ -1466,11 +1662,13 @@ public final class DaozaiViewModel: ObservableObject {
                     alertedCalendarEventIDs.insert(ev.id)
                     let mins = max(1, Int(ceil(remaining / 60.0)))
                     showToast(IslandToast(
-                        icon: "calendar.badge.clock",
+                        icon: ev.meetingURL != nil ? "video.fill" : "calendar.badge.clock",
                         title: "\(mins) 分钟后日程",
                         detail: ev.title,
                         accentHex: "#3EACF8",
-                        duration: 5.0
+                        duration: max(6.0, settings.externalToastDuration),
+                        actionTitle: ev.meetingURL != nil ? "一键入会" : nil,
+                        actionURL: ev.meetingURL
                     ))
                     NSSound(named: "Pop")?.play()
                     sendLocalNotification(title: "日程即将开始（\(mins) 分钟后）", body: ev.title)
@@ -1516,22 +1714,35 @@ public final class DaozaiViewModel: ObservableObject {
         mediaService.pollNowPlaying { [weak self] track in
             Task { @MainActor in
                 guard let self else { return }
-                self.nowPlaying = track
-                if track.hasTrack && track.trackKey != self.lastFetchedLyricsKey {
-                    self.lastFetchedLyricsKey = track.trackKey
+                // Preserve previous artwork smoothly if a transient media-control poll omits artworkData for the same track
+                var resolved = track
+                if resolved.hasTrack && resolved.artworkData == nil && resolved.trackKey == self.nowPlaying.trackKey {
+                    resolved.artworkData = self.nowPlaying.artworkData
+                }
+                self.nowPlaying = resolved
+                if !resolved.hasTrack {
+                    if !self.lastFetchedLyricsKey.isEmpty {
+                        self.lastFetchedLyricsKey = ""
+                        self.lyrics = ParsedLyrics()
+                        self.lyricsLoading = false
+                    }
+                    return
+                }
+                if resolved.trackKey != self.lastFetchedLyricsKey {
+                    self.lastFetchedLyricsKey = resolved.trackKey
                     self.lyrics = ParsedLyrics()
                     self.lyricsLoading = true
                     Task {
-                        let fetched = await self.mediaService.fetchLyrics(for: track)
-                        if self.lastFetchedLyricsKey == track.trackKey {
+                        let fetched = await self.mediaService.fetchLyrics(for: resolved)
+                        if self.lastFetchedLyricsKey == resolved.trackKey {
                             self.lyrics = fetched
                             self.lyricsLoading = false
                         }
                     }
                 }
-                if track.hasTrack && track.trackKey != self.lastArtworkKey {
-                    self.lastArtworkKey = track.trackKey
-                    if let tint = MediaService.dominantColor(from: track.artworkData) {
+                if resolved.trackKey != self.lastArtworkKey, let art = resolved.artworkData {
+                    self.lastArtworkKey = resolved.trackKey
+                    if let tint = MediaService.dominantColor(from: art) {
                         withAnimation(.easeInOut(duration: 0.8)) {
                             self.cloudTint = tint
                         }
@@ -1543,9 +1754,7 @@ public final class DaozaiViewModel: ObservableObject {
 
     private func updateClockStrings() {
         let now = Date()
-        let clockFmt = DateFormatter()
-        clockFmt.dateFormat = settings.use24HourClock ? "HH:mm" : "h:mm"
-        clockText = clockFmt.string(from: now)
+        clockText = (settings.use24HourClock ? Self.clock24Formatter : Self.clock12Formatter).string(from: now)
 
         let weekdaySymbols = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
         let cal = Calendar.current

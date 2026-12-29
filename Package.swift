@@ -34,7 +34,9 @@ let package = Package(
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("CoreMediaIO"),
                 .linkedFramework("ServiceManagement"),
-                .linkedFramework("UserNotifications")
+                .linkedFramework("UserNotifications"),
+                .linkedFramework("Vision"),
+                .linkedFramework("PDFKit")
             ]
         ),
         .testTarget(

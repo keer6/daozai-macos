@@ -16,6 +16,22 @@ public struct CalendarPageView: View {
         return c
     }()
 
+    private static let monthTitleFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy年M月"
+        return f
+    }()
+    private static let dayTitleFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "M月d日"
+        return f
+    }()
+    private static let timeFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+
     public var body: some View {
         HStack(spacing: 12) {
             // Left: Month calendar + Lunar date
@@ -41,6 +57,22 @@ public struct CalendarPageView: View {
 
                     Spacer()
 
+                    if !cal.isDateInToday(vm.selectedCalendarDay) || !cal.isDate(vm.calendarMonth, equalTo: Date(), toGranularity: .month) {
+                        Button("今") {
+                            let today = Date()
+                            vm.calendarMonth = today
+                            vm.selectedCalendarDay = today
+                            vm.refreshCalendarEvents()
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 8.5, weight: .bold))
+                        .foregroundStyle(DaozaiColors.blue)
+                        .padding(.horizontal, 4.5)
+                        .padding(.vertical, 1.5)
+                        .background(Capsule().fill(DaozaiColors.blue.opacity(0.16)))
+                        .help("回到今天")
+                    }
+
                     Text(LunarCalendar.info(for: vm.selectedCalendarDay).fullLabel)
                         .font(.system(size: 9.5))
                         .foregroundStyle(DaozaiColors.blue)
@@ -56,9 +88,10 @@ public struct CalendarPageView: View {
                     }
                 }
 
-                // Month grid (6 rows max)
-                let cells = monthGridDates(for: vm.calendarMonth)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 3) {
+                // Month grid (dynamically 5 or 6 rows so 30/31 are never truncated)
+                let cells = CalendarGridCalculator.monthGridDates(for: vm.calendarMonth, calendar: cal)
+                let isSixRows = cells.count > 35
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: isSixRows ? 1.5 : 3) {
                     ForEach(cells, id: \.self) { date in
                         let inMonth = cal.isDate(date, equalTo: vm.calendarMonth, toGranularity: .month)
                         let isSelected = cal.isDate(date, inSameDayAs: vm.selectedCalendarDay)
@@ -68,13 +101,13 @@ public struct CalendarPageView: View {
                         Button {
                             vm.selectedCalendarDay = date
                         } label: {
-                            VStack(spacing: 1) {
+                            VStack(spacing: isSixRows ? 0.5 : 1) {
                                 Text("\(cal.component(.day, from: date))")
-                                    .font(.system(size: 10, weight: isToday || isSelected ? .bold : .regular, design: .rounded))
+                                    .font(.system(size: isSixRows ? 9.5 : 10, weight: isToday || isSelected ? .bold : .regular, design: .rounded))
                                     .foregroundStyle(
                                         isSelected ? .white : (inMonth ? (isToday ? DaozaiColors.blue : palette.primaryText) : palette.dimText.opacity(0.45))
                                     )
-                                    .frame(width: 19, height: 17)
+                                    .frame(width: 19, height: isSixRows ? 15 : 17)
                                     .background(
                                         Circle().fill(isSelected ? DaozaiColors.blue : Color.clear)
                                     )
@@ -219,6 +252,25 @@ public struct CalendarPageView: View {
                                 }
                                 Spacer(minLength: 0)
 
+                                if let meetingURL = event.meetingURL {
+                                    Button {
+                                        vm.openMeetingURL(meetingURL)
+                                    } label: {
+                                        HStack(spacing: 2.5) {
+                                            Image(systemName: "video.fill")
+                                                .font(.system(size: 8.5, weight: .bold))
+                                            Text("入会")
+                                                .font(.system(size: 9, weight: .semibold))
+                                        }
+                                        .foregroundStyle(.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2.5)
+                                        .background(Capsule().fill(DaozaiColors.green))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("打开 \(event.meetingProvider ?? "线上会议")")
+                                }
+
                                 if event.isLocal {
                                     Button {
                                         vm.deleteLocalCalendarEvent(event)
@@ -253,22 +305,16 @@ public struct CalendarPageView: View {
     }
 
     private func monthTitle(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "yyyy年M月"
-        return fmt.string(from: date)
+        Self.monthTitleFmt.string(from: date)
     }
 
     private func dayTitle(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "M月d日"
         let prefix = cal.isDateInToday(date) ? "今天 · " : ""
-        return prefix + fmt.string(from: date)
+        return prefix + Self.dayTitleFmt.string(from: date)
     }
 
     private func timeText(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm"
-        return fmt.string(from: date)
+        Self.timeFmt.string(from: date)
     }
 
     private func countdownBadge(for event: CalendarEventItem) -> String? {
@@ -278,13 +324,5 @@ public struct CalendarPageView: View {
             return "\(mins) 分钟后"
         }
         return nil
-    }
-
-    private func monthGridDates(for month: Date) -> [Date] {
-        guard let monthStart = cal.date(from: cal.dateComponents([.year, .month], from: month)) else { return [] }
-        let weekday = cal.component(.weekday, from: monthStart)
-        let offsetToMonday = (weekday + 5) % 7
-        guard let gridStart = cal.date(byAdding: .day, value: -offsetToMonday, to: monthStart) else { return [] }
-        return (0..<35).compactMap { cal.date(byAdding: .day, value: $0, to: gridStart) }
     }
 }

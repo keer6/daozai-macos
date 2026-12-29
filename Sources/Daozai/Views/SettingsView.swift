@@ -6,6 +6,8 @@ import DaozaiCore
 public struct SettingsView: View {
     @ObservedObject var vm: DaozaiViewModel
     @State private var selectedTab: SettingsTab = .appearance
+    @State private var searchQuery: String = ""
+    @State private var highlightedSearchItem: SettingsSearchItem? = nil
     @State private var cityDraft: String = ""
     @State private var loginItemEnabled: Bool = LoginItemService.isEnabled
     @State private var draggingPage: IslandPage? = nil
@@ -43,6 +45,20 @@ public struct SettingsView: View {
             case .about: return "info.circle.fill"
             }
         }
+
+        public static func fromSearchTabID(_ tabID: String) -> SettingsTab {
+            switch tabID {
+            case "appearance": return .appearance
+            case "pages": return .pages
+            case "aiQuota": return .aiQuota
+            case "mail": return .mail
+            case "daily": return .daily
+            case "weatherMusic": return .weatherMusic
+            case "diagnostics": return .diagnostics
+            case "about": return .about
+            default: return .appearance
+            }
+        }
     }
 
     public init(vm: DaozaiViewModel, initialTab: SettingsTab = .appearance) {
@@ -54,48 +70,111 @@ public struct SettingsView: View {
 
     public var body: some View {
         HStack(spacing: 0) {
-            // Left Sidebar
-            VStack(alignment: .leading, spacing: 4) {
+            // Left Sidebar (searchable & scrollable for compact window sizes)
+            VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 8) {
                     Image(nsImage: NSApp.applicationIconImage)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 34, height: 34)
+                        .frame(width: 32, height: 32)
                     VStack(alignment: .leading, spacing: 0) {
                         Text("岛仔 · Daozai")
                             .font(.system(size: 13, weight: .bold))
-                        Text("macOS 原生版")
+                        Text("v\(UpdateService.currentVersion) · macOS")
                             .font(.system(size: 10))
                             .foregroundStyle(.secondary)
                     }
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 12)
+                .padding(.horizontal, 8)
+                .padding(.top, 10)
+                .padding(.bottom, 2)
 
-                ForEach(SettingsTab.allCases) { tab in
-                    Button {
-                        selectedTab = tab
-                    } label: {
-                        HStack(spacing: 8) {
-                            Image(systemName: tab.icon)
-                                .font(.system(size: 12.5))
-                                .frame(width: 18)
-                            Text(tab.rawValue)
-                                .font(.system(size: 12.5, weight: selectedTab == tab ? .semibold : .regular))
-                            Spacer()
+                // Settings live search field
+                HStack(spacing: 5) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    TextField("搜索设置项…", text: $searchQuery)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 11.5))
+                    if !searchQuery.isEmpty {
+                        Button {
+                            searchQuery = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .background(
-                            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .fill(selectedTab == tab ? Color.accentColor.opacity(0.16) : Color.clear)
-                        )
-                        .foregroundStyle(selectedTab == tab ? Color.accentColor : .primary)
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+                .padding(.horizontal, 4)
 
-                Spacer()
+                let searchResults = SettingsSearchIndex.search(searchQuery)
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            if searchResults.isEmpty {
+                                Text("未找到匹配的设置项")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .padding(10)
+                            } else {
+                                ForEach(searchResults) { item in
+                                    Button {
+                                        selectedTab = SettingsTab.fromSearchTabID(item.tabID)
+                                        highlightedSearchItem = item
+                                        searchQuery = ""
+                                    } label: {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(item.title)
+                                                .font(.system(size: 11.5, weight: .semibold))
+                                                .foregroundStyle(.primary)
+                                                .lineLimit(1)
+                                            Text(item.subtitle)
+                                                .font(.system(size: 9.5))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(2)
+                                        }
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 6)
+                                        .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        } else {
+                            ForEach(SettingsTab.allCases) { tab in
+                                Button {
+                                    selectedTab = tab
+                                    highlightedSearchItem = nil
+                                } label: {
+                                    HStack(spacing: 8) {
+                                        Image(systemName: tab.icon)
+                                            .font(.system(size: 12.5))
+                                            .frame(width: 18)
+                                        Text(tab.rawValue)
+                                            .font(.system(size: 12.5, weight: selectedTab == tab ? .semibold : .regular))
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                            .fill(selectedTab == tab ? Color.accentColor.opacity(0.16) : Color.clear)
+                                    )
+                                    .foregroundStyle(selectedTab == tab ? Color.accentColor : .primary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
 
                 Divider()
                     .padding(.horizontal, 6)
@@ -122,7 +201,7 @@ public struct SettingsView: View {
                 .padding(.bottom, 8)
             }
             .padding(.horizontal, 8)
-            .frame(width: 164)
+            .frame(width: 176)
             .background(Color(nsColor: .windowBackgroundColor))
 
             Divider()
@@ -130,6 +209,35 @@ public struct SettingsView: View {
             // Right Detail Area
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if let hit = highlightedSearchItem {
+                        HStack(spacing: 8) {
+                            Image(systemName: "sparkle.magnifyingglass")
+                                .foregroundStyle(Color.accentColor)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("已定位：\(hit.title)")
+                                    .font(.system(size: 12, weight: .semibold))
+                                Text(hit.subtitle)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button {
+                                highlightedSearchItem = nil
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .padding(10)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color.accentColor.opacity(0.12))
+                                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Color.accentColor.opacity(0.35), lineWidth: 1))
+                        )
+                    }
+
                     switch selectedTab {
                     case .appearance:
                         appearanceSection
@@ -154,7 +262,7 @@ public struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(width: 680, height: 520)
+        .frame(minWidth: 680, minHeight: 500)
         .onAppear {
             candidateApps = WindowOcclusionService.runningCandidateApps()
             qweatherUsage = WeatherService.qweatherMonthlyUsage()
@@ -172,7 +280,7 @@ public struct SettingsView: View {
                 Text("皮肤")
                     .font(.headline)
 
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                     ForEach(IslandSkin.allCases) { skin in
                         let selected = vm.settings.skin == skin
                         Button {
@@ -373,6 +481,8 @@ public struct SettingsView: View {
                     Toggle("OLED 防烧屏像素偏移（收起静止时每 45 秒微移 ±3 pt）", isOn: $vm.settings.oledPixelShiftEnabled)
                     Toggle("触控板双指滑动手势（横滑翻页 / 竖滑展开收起）", isOn: $vm.settings.trackpadSwipeEnabled)
                     Toggle("拖入置物架后保持展开（自动钉住面板）", isOn: $vm.settings.keepOpenOnShelfDrop)
+                    Toggle("悬停底部页面圆点自动切页（无需点击）", isOn: $vm.settings.hoverPageDotsToSwitch)
+                    Toggle("鼠标穿透模式（收起态不拦截鼠标点击与悬停，可用快捷键呼出）", isOn: $vm.settings.clickThroughEnabled)
                 }
                 .padding(6)
             }
@@ -381,7 +491,7 @@ public struct SettingsView: View {
             Toggle("极简收起模式（仅显示细小药丸条）", isOn: $vm.settings.minimalMode)
             Toggle("MacBook 刘海收起时保持纯黑融合", isOn: $vm.settings.notchPureBlackWhenCollapsed)
             Toggle("全屏视频 / 游戏时自动隐藏小岛（顶边轻触仍可呼出）", isOn: $vm.settings.autoHideInFullscreen)
-            Toggle("鼠标悬停到顶栏小岛时自动展开", isOn: $vm.settings.hoverToExpand)
+            Toggle("鼠标悬停到顶栏小岛时自动展开（关闭则改为点击展开）", isOn: $vm.settings.hoverToExpand)
             if vm.settings.hoverToExpand {
                 HStack {
                     Text("悬停防误触延迟")
@@ -396,6 +506,17 @@ public struct SettingsView: View {
                     .pickerStyle(.segmented)
                     .frame(width: 260)
                 }
+            }
+            HStack {
+                Text("消息 / 验证码提醒停留时长")
+                Spacer()
+                Picker("", selection: $vm.settings.externalToastDuration) {
+                    Text("4 秒").tag(4.0)
+                    Text("8 秒").tag(8.0)
+                    Text("12 秒").tag(12.0)
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 210)
             }
             HStack {
                 Text("全局呼出快捷键")
@@ -414,7 +535,7 @@ public struct SettingsView: View {
                 .pickerStyle(.segmented)
                 .frame(width: 260)
             }
-            Text("展开后支持键盘 ← / → 翻页、Esc 收起。")
+            Text("展开后支持键盘 ← / → 翻页、数字键 1–9 直达模块、音乐页 Space 播放/暂停、Esc 收起。")
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Toggle("在截图和录屏中隐藏岛仔", isOn: $vm.settings.excludeFromCapture)
@@ -447,6 +568,20 @@ public struct SettingsView: View {
             LinearGradient(colors: [Color.white.opacity(0.45), DaozaiColors.blue.opacity(0.35), Color.black.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing)
         case .floatingCloud:
             LinearGradient(colors: [DaozaiColors.purple.opacity(0.85), DaozaiColors.cyan.opacity(0.65), .black], startPoint: .topLeading, endPoint: .bottomTrailing)
+        case .snowfall:
+            ZStack {
+                LinearGradient(colors: [Color(red: 14/255, green: 24/255, blue: 48/255), Color(red: 28/255, green: 46/255, blue: 78/255)], startPoint: .top, endPoint: .bottom)
+                Image(systemName: "snowflake")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.85))
+            }
+        case .gentleRain:
+            ZStack {
+                LinearGradient(colors: [Color(red: 12/255, green: 28/255, blue: 36/255), Color(red: 24/255, green: 52/255, blue: 62/255)], startPoint: .top, endPoint: .bottom)
+                Image(systemName: "cloud.drizzle.fill")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(DaozaiColors.cyan.opacity(0.9))
+            }
         }
     }
 
@@ -474,6 +609,7 @@ public struct SettingsView: View {
                     Toggle("调节屏幕亮度时显示岛上 HUD 进度条", isOn: $vm.settings.brightnessHUDEnabled)
                     Toggle("蓝牙外设 / 耳机连接时弹出灵动提示", isOn: $vm.settings.bluetoothConnectToast)
                     Toggle("蓝牙外设低电量（≤20%）弹窗提醒充电", isOn: $vm.settings.bluetoothLowBatteryAlert)
+                    Toggle("会议免打扰（开会或摄像头/麦克风活跃时静音消息与喝水弹窗）", isOn: $vm.settings.autoQuietDuringMeetings)
                 }
                 .padding(6)
             }
@@ -1105,6 +1241,18 @@ private struct AIQuotaSettingsSection: View {
                         }
                         .frame(width: 140)
                     }
+
+                    HStack {
+                        Text("余额显示小数位")
+                        Spacer()
+                        Picker("", selection: $vm.settings.aiQuotaDecimalPlaces) {
+                            Text("整数 (0 位)").tag(0)
+                            Text("标准 (2 位)").tag(2)
+                            Text("精细 (4 位)").tag(4)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 240)
+                    }
                 }
                 .padding(6)
             }
@@ -1141,7 +1289,7 @@ private struct AIQuotaSettingsSection: View {
                             .padding(.vertical, 6)
                     } else {
                         Divider()
-                        ForEach(store.accounts) { account in
+                        ForEach(Array(store.accounts.enumerated()), id: \.element.id) { idx, account in
                             HStack(spacing: 8) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
@@ -1165,6 +1313,28 @@ private struct AIQuotaSettingsSection: View {
                                 }
 
                                 Spacer()
+
+                                HStack(spacing: 2) {
+                                    Button {
+                                        store.moveAccount(id: account.id, by: -1)
+                                    } label: {
+                                        Image(systemName: "chevron.up")
+                                            .font(.system(size: 9.5, weight: .bold))
+                                            .frame(width: 18, height: 18)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .disabled(idx == 0)
+
+                                    Button {
+                                        store.moveAccount(id: account.id, by: 1)
+                                    } label: {
+                                        Image(systemName: "chevron.down")
+                                            .font(.system(size: 9.5, weight: .bold))
+                                            .frame(width: 18, height: 18)
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .disabled(idx == store.accounts.count - 1)
+                                }
 
                                 Button {
                                     store.togglePinned(id: account.id)

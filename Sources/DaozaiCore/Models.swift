@@ -10,6 +10,8 @@ public enum IslandSkin: String, Codable, CaseIterable, Identifiable, Sendable {
     case frostedDark
     case liquidGlass
     case floatingCloud
+    case snowfall
+    case gentleRain
 
     public var id: String { rawValue }
 
@@ -21,6 +23,8 @@ public enum IslandSkin: String, Codable, CaseIterable, Identifiable, Sendable {
         case .frostedDark: return "毛玻璃·深"
         case .liquidGlass: return "液态玻璃"
         case .floatingCloud: return "悬浮云"
+        case .snowfall: return "雪夜落雪"
+        case .gentleRain: return "听雨细雨"
         }
     }
 
@@ -32,11 +36,17 @@ public enum IslandSkin: String, Codable, CaseIterable, Identifiable, Sendable {
         case .frostedDark: return "融入桌面的深色磨砂质感"
         case .liquidGlass: return "macOS 原生 Liquid Glass 折射"
         case .floatingCloud: return "随专辑封面与光标律动的柔光"
+        case .snowfall: return "冬夜靛蓝柔光伴随轻盈飘雪"
+        case .gentleRain: return "青灰微光玻璃与细密斜雨"
         }
     }
 
     public var isLight: Bool {
         self == .cream || self == .frostedLight
+    }
+
+    public var isDynamicAtmospheric: Bool {
+        self == .snowfall || self == .gentleRain
     }
 }
 
@@ -293,6 +303,13 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var mailNotifyNewCode: Bool = true
     public var mailHideExpiredCodes: Bool = true
 
+    // Productivity & Interaction (v0.7.0)
+    public var clickThroughEnabled: Bool = false
+    public var hoverPageDotsToSwitch: Bool = false
+    public var autoQuietDuringMeetings: Bool = true
+    public var aiQuotaDecimalPlaces: Int = 2
+    public var externalToastDuration: Double = 4.0
+
     public var pageOrder: [IslandPage] = IslandPage.allCases
     public var enabledPages: [IslandPage] = IslandPage.allCases
     public var hasMigratedTimeIsland: Bool = true
@@ -385,6 +402,15 @@ public struct AppSettings: Codable, Equatable, Sendable {
         mailAutoCopyCode = (try? c.decodeIfPresent(Bool.self, forKey: .mailAutoCopyCode)) ?? d.mailAutoCopyCode
         mailNotifyNewCode = (try? c.decodeIfPresent(Bool.self, forKey: .mailNotifyNewCode)) ?? d.mailNotifyNewCode
         mailHideExpiredCodes = (try? c.decodeIfPresent(Bool.self, forKey: .mailHideExpiredCodes)) ?? d.mailHideExpiredCodes
+
+        // v0.7.0 settings
+        clickThroughEnabled = (try? c.decodeIfPresent(Bool.self, forKey: .clickThroughEnabled)) ?? d.clickThroughEnabled
+        hoverPageDotsToSwitch = (try? c.decodeIfPresent(Bool.self, forKey: .hoverPageDotsToSwitch)) ?? d.hoverPageDotsToSwitch
+        autoQuietDuringMeetings = (try? c.decodeIfPresent(Bool.self, forKey: .autoQuietDuringMeetings)) ?? d.autoQuietDuringMeetings
+        let rawDecimals = (try? c.decodeIfPresent(Int.self, forKey: .aiQuotaDecimalPlaces)) ?? d.aiQuotaDecimalPlaces
+        aiQuotaDecimalPlaces = [0, 2, 4].contains(rawDecimals) ? rawDecimals : d.aiQuotaDecimalPlaces
+        let rawToastDur = (try? c.decodeIfPresent(Double.self, forKey: .externalToastDuration)) ?? d.externalToastDuration
+        externalToastDuration = [4.0, 8.0, 12.0].contains(rawToastDur) ? rawToastDur : d.externalToastDuration
 
         var decodedOrder = (try? c.decodeIfPresent([IslandPage].self, forKey: .pageOrder)) ?? IslandPage.allCases
         for p in IslandPage.allCases where !decodedOrder.contains(p) {
@@ -657,6 +683,8 @@ public struct CalendarEventItem: Identifiable, Equatable, Sendable {
     public var calendarName: String
     public var colorHex: String
     public var isLocal: Bool
+    public var meetingURL: String?
+    public var meetingProvider: String?
 
     public init(
         id: String = UUID().uuidString,
@@ -666,7 +694,9 @@ public struct CalendarEventItem: Identifiable, Equatable, Sendable {
         isAllDay: Bool = false,
         calendarName: String = "岛仔日程",
         colorHex: String = "#3EACF8",
-        isLocal: Bool = false
+        isLocal: Bool = false,
+        meetingURL: String? = nil,
+        meetingProvider: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -676,6 +706,8 @@ public struct CalendarEventItem: Identifiable, Equatable, Sendable {
         self.calendarName = calendarName
         self.colorHex = colorHex
         self.isLocal = isLocal
+        self.meetingURL = meetingURL
+        self.meetingProvider = meetingProvider
     }
 }
 
@@ -1117,6 +1149,8 @@ public struct BluetoothDeviceInfo: Identifiable, Equatable, Sendable {
     public var rightBattery: Int?
     public var caseBattery: Int?
     public var sourceLabel: String
+    public var batteryUpdatedAt: Date?
+    public var isBatteryCached: Bool
 
     public init(
         id: String,
@@ -1127,7 +1161,9 @@ public struct BluetoothDeviceInfo: Identifiable, Equatable, Sendable {
         leftBattery: Int? = nil,
         rightBattery: Int? = nil,
         caseBattery: Int? = nil,
-        sourceLabel: String = "蓝牙"
+        sourceLabel: String = "蓝牙",
+        batteryUpdatedAt: Date? = nil,
+        isBatteryCached: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -1138,6 +1174,8 @@ public struct BluetoothDeviceInfo: Identifiable, Equatable, Sendable {
         self.rightBattery = rightBattery
         self.caseBattery = caseBattery
         self.sourceLabel = sourceLabel
+        self.batteryUpdatedAt = batteryUpdatedAt
+        self.isBatteryCached = isBatteryCached
     }
 
     public var primaryBattery: Int? {
@@ -1250,6 +1288,9 @@ public struct IslandToast: Identifiable, Equatable, Sendable {
     public var progress: Double?   // 0..1 for volume/brightness bar
     public var accentHex: String
     public var duration: TimeInterval
+    public var actionTitle: String?
+    public var actionURL: String?
+    public var actionCopyText: String?
 
     public init(
         icon: String,
@@ -1257,7 +1298,10 @@ public struct IslandToast: Identifiable, Equatable, Sendable {
         detail: String,
         progress: Double? = nil,
         accentHex: String = "#3EACF8",
-        duration: TimeInterval = 2.4
+        duration: TimeInterval = 2.4,
+        actionTitle: String? = nil,
+        actionURL: String? = nil,
+        actionCopyText: String? = nil
     ) {
         self.icon = icon
         self.title = title
@@ -1265,6 +1309,9 @@ public struct IslandToast: Identifiable, Equatable, Sendable {
         self.progress = progress
         self.accentHex = accentHex
         self.duration = duration
+        self.actionTitle = actionTitle
+        self.actionURL = actionURL
+        self.actionCopyText = actionCopyText
     }
 }
 

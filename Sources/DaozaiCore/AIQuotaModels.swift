@@ -274,13 +274,13 @@ public struct AIQuotaBalance: Codable, Equatable, Sendable {
         return "\(sym)\(text)\(suffix)"
     }
 
-    public func fullGroupedCurrencyText(_ value: Double) -> String {
+    public func fullGroupedCurrencyText(_ value: Double, decimalPlaces: Int = 2) -> String {
+        let clampedDecimals = max(0, min(4, decimalPlaces))
         let sym = currencySymbol
         let sign = value < 0 ? "-" : ""
-        let raw = String(format: "%.2f", abs(value))
+        let raw = String(format: "%.\(clampedDecimals)f", abs(value))
         let parts = raw.split(separator: ".", maxSplits: 1).map(String.init)
         let whole = parts.first ?? "0"
-        let decimal = parts.count > 1 ? parts[1] : "00"
         var grouped = ""
         for (i, ch) in whole.enumerated() {
             if i > 0 && (whole.count - i) % 3 == 0 {
@@ -288,6 +288,10 @@ public struct AIQuotaBalance: Codable, Equatable, Sendable {
             }
             grouped.append(ch)
         }
+        if clampedDecimals == 0 {
+            return "\(sym)\(sign)\(grouped)"
+        }
+        let decimal = parts.count > 1 ? parts[1] : String(repeating: "0", count: clampedDecimals)
         return "\(sym)\(sign)\(grouped).\(decimal)"
     }
 
@@ -356,6 +360,11 @@ public struct AIQuotaSnapshot: Codable, Equatable, Sendable {
         self.updatedAt = updatedAt
         self.isAvailable = isAvailable
         self.kiroOwnerHash = kiroOwnerHash
+    }
+
+    public func isStale(refreshMinutes: Int, now: Date = Date()) -> Bool {
+        let threshold = TimeInterval(max(15, refreshMinutes * 3) * 60)
+        return now.timeIntervalSince(updatedAt) > threshold
     }
 
     public func rings(maxCount: Int = 2) -> [AIQuotaWindow] {

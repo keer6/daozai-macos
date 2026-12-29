@@ -4,15 +4,32 @@ import DaozaiCore
 public struct AIQuotaPageView: View {
     @ObservedObject private var store: AIQuotaStore
     private let palette: SkinPalette
+    private let decimalPlaces: Int
+    private let refreshMinutes: Int
     private let onOpenSettings: () -> Void
+
+    private static let timeFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
+    private static let dateFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MM/dd"
+        return f
+    }()
 
     public init(
         store: AIQuotaStore,
         palette: SkinPalette,
+        decimalPlaces: Int = 2,
+        refreshMinutes: Int = 5,
         onOpenSettings: @escaping () -> Void = {}
     ) {
         self.store = store
         self.palette = palette
+        self.decimalPlaces = decimalPlaces
+        self.refreshMinutes = refreshMinutes
         self.onOpenSettings = onOpenSettings
     }
 
@@ -228,6 +245,15 @@ public struct AIQuotaPageView: View {
             }
 
             Spacer(minLength: 4)
+
+            if snapshot.isStale(refreshMinutes: refreshMinutes) {
+                Text("数据较旧")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .foregroundStyle(DaozaiColors.orange)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 1)
+                    .background(Capsule().fill(DaozaiColors.orange.opacity(0.16)))
+            }
 
             Text("更新 \(shortTimeText(snapshot.updatedAt))")
                 .font(.system(size: 9.5, design: .monospaced))
@@ -624,27 +650,23 @@ public struct AIQuotaPageView: View {
             return balance.scope == .subscription ? "额度暂不可查询" : "余额暂不可查询"
         }
         if !balance.currencySymbol.isEmpty {
-            return balance.fullGroupedCurrencyText(remaining)
+            return balance.fullGroupedCurrencyText(remaining, decimalPlaces: decimalPlaces)
         }
         return balance.remainingText
     }
 
     private func formatBalanceValue(_ value: Double, balance: AIQuotaBalance) -> String {
         if !balance.currencySymbol.isEmpty {
-            return balance.fullGroupedCurrencyText(value)
+            return balance.fullGroupedCurrencyText(value, decimalPlaces: decimalPlaces)
         }
         return "\(AIQuotaBalance.formatPlainNumber(value)) \(balance.currencyOrUnit)"
     }
 
     private func shortTimeText(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "HH:mm"
-        return fmt.string(from: date)
+        Self.timeFmt.string(from: date)
     }
 
     private func shortDateText(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.dateFormat = "MM/dd"
-        return fmt.string(from: date)
+        Self.dateFmt.string(from: date)
     }
 }

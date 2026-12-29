@@ -10,7 +10,7 @@ public enum PreviewRenderer {
         try? FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
 
         let skinsView = SkinsShowcaseBoard()
-        savePNG(skinsView, size: CGSize(width: 1120, height: 640), to: outputDir.appendingPathComponent("preview-skins.png"))
+        savePNG(skinsView, size: CGSize(width: 1240, height: 590), to: outputDir.appendingPathComponent("preview-skins.png"))
 
         let pagesView = PagesShowcaseBoard()
         savePNG(pagesView, size: CGSize(width: 1120, height: 964), to: outputDir.appendingPathComponent("preview-pages.png"))
@@ -136,7 +136,15 @@ public enum PreviewRenderer {
         let t3 = cal.date(bySettingHour: 16, minute: 30, second: 0, of: now) ?? now
         vm.calendarAuthorized = true
         vm.calendarEvents = [
-            CalendarEventItem(title: "v0.5.0 时光岛与交互评审", startDate: t1, endDate: t1.addingTimeInterval(3600), calendarName: "工作", colorHex: "#3EACF8"),
+            CalendarEventItem(
+                title: "v0.7.0 交互与 OCR 评审",
+                startDate: t1,
+                endDate: t1.addingTimeInterval(3600),
+                calendarName: "工作",
+                colorHex: "#3EACF8",
+                meetingURL: "https://meeting.tencent.com/dm/demo123",
+                meetingProvider: "腾讯会议"
+            ),
             CalendarEventItem(title: "Apple Silicon 功耗采样联调", startDate: t2, endDate: t2.addingTimeInterval(2700), calendarName: "开发", colorHex: "#A288FF"),
             CalendarEventItem(title: "下午茶 & 散步休息", startDate: t3, endDate: t3.addingTimeInterval(1800), calendarName: "生活", colorHex: "#30D158")
         ]
@@ -168,7 +176,7 @@ private struct SkinsShowcaseBoard: View {
                     Text("岛仔 · Daozai for macOS")
                         .font(.system(size: 24, weight: .bold))
                         .foregroundStyle(Color(red: 24/255, green: 24/255, blue: 32/255))
-                    Text("六款原生皮肤 × 刘海 / 胶囊形态")
+                    Text("八款原生与动态皮肤 × 刘海 / 胶囊形态")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(Color(red: 100/255, green: 102/255, blue: 120/255))
                     Spacer()
@@ -177,7 +185,12 @@ private struct SkinsShowcaseBoard: View {
                         .foregroundStyle(Color(red: 95/255, green: 92/255, blue: 224/255))
                 }
 
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16), GridItem(.flexible(), spacing: 16)], spacing: 16) {
+                LazyVGrid(columns: [
+                    GridItem(.flexible(), spacing: 14),
+                    GridItem(.flexible(), spacing: 14),
+                    GridItem(.flexible(), spacing: 14),
+                    GridItem(.flexible(), spacing: 14)
+                ], spacing: 14) {
                     ForEach(IslandSkin.allCases) { skin in
                         skinCard(skin)
                     }
@@ -238,12 +251,12 @@ private struct SkinsShowcaseBoard: View {
                     }
                 }
                 .frame(width: 444, height: 156)
-                .scaleEffect(0.70, anchor: .top)
-                .frame(width: 312, height: 112, alignment: .top)
-                .padding(.top, form == .capsule ? 14 : 0)
+                .scaleEffect(0.60, anchor: .top)
+                .frame(width: 266, height: 96, alignment: .top)
+                .padding(.top, form == .capsule ? 12 : 0)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 156)
+            .frame(height: 138)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(Color.black.opacity(0.08), lineWidth: 1))
 
@@ -291,6 +304,43 @@ private struct SkinsShowcaseBoard: View {
                     RadialGradient(colors: [Color(red: 146/255, green: 118/255, blue: 252/255).opacity(0.55), Color.clear], center: UnitPoint(x: 0.3, y: 0.4), startRadius: 10, endRadius: 220)
                     RadialGradient(colors: [DaozaiColors.cyan.opacity(0.30), Color.clear], center: .topTrailing, startRadius: 10, endRadius: 180)
                 }
+            case .snowfall:
+                ZStack {
+                    LinearGradient(
+                        colors: [Color(red: 12/255, green: 20/255, blue: 38/255), Color(red: 20/255, green: 34/255, blue: 58/255)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    Canvas { ctx, size in
+                        let alphaX = 0.7548776662466927
+                        let alphaY = 0.5698402909980532
+                        for i in 1...34 {
+                            let x = CGFloat((Double(i) * alphaX).truncatingRemainder(dividingBy: 1.0)) * size.width
+                            let y = CGFloat((Double(i) * alphaY).truncatingRemainder(dividingBy: 1.0)) * size.height
+                            let r = CGFloat(1.1 + Double(i % 3) * 0.85)
+                            ctx.fill(Path(ellipseIn: CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)), with: .color(.white.opacity(0.24 + Double(i % 3) * 0.18)))
+                        }
+                    }
+                }
+            case .gentleRain:
+                ZStack {
+                    LinearGradient(
+                        colors: [Color(red: 11/255, green: 24/255, blue: 31/255), Color(red: 18/255, green: 38/255, blue: 46/255)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    Canvas { ctx, size in
+                        for i in 0..<30 {
+                            let x = CGFloat((Double(i) * 0.7548776662).truncatingRemainder(dividingBy: 1.0)) * size.width
+                            let y = CGFloat((Double(i) * 0.5698402909).truncatingRemainder(dividingBy: 1.0)) * size.height
+                            let len = CGFloat(9 + (i % 3) * 5)
+                            var p = Path()
+                            p.move(to: CGPoint(x: x, y: y))
+                            p.addLine(to: CGPoint(x: x - len * 0.18, y: y + len))
+                            ctx.stroke(p, with: .color(Color(red: 168/255, green: 230/255, blue: 244/255).opacity(0.22 + Double(i % 3) * 0.12)), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
+                        }
+                    }
+                }
             }
         }
         .clipShape(shape)
@@ -325,7 +375,7 @@ private struct PagesShowcaseBoard: View {
                         .font(.system(size: 19.5, weight: .bold))
                         .foregroundStyle(.white)
                     Spacer()
-                    Text("v0.6.0")
+                    Text("v0.7.0")
                         .font(.system(size: 13, weight: .bold, design: .rounded))
                         .foregroundStyle(DaozaiColors.cyan)
                         .padding(.horizontal, 10)
@@ -609,7 +659,7 @@ private struct PagesShowcaseBoard: View {
                         )
                         previewMailRow(
                             sender: "iCloud 日历",
-                            subject: "邀请：v0.6.0 发布复盘与多端验收",
+                            subject: "邀请：v0.7.0 发布复盘与多端验收",
                             time: "09:40",
                             code: nil,
                             unread: false,

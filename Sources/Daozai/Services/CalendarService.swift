@@ -49,6 +49,11 @@ public final class CalendarService {
             let ekEvents = store.events(matching: predicate)
             for ev in ekEvents {
                 let hex = ev.calendar?.color.flatMap(Self.hexString) ?? "#3EACF8"
+                let meeting = MeetingLinkExtractor.extract(
+                    url: ev.url?.absoluteString,
+                    location: ev.location,
+                    notes: ev.notes
+                )
                 combined.append(CalendarEventItem(
                     id: ev.eventIdentifier ?? UUID().uuidString,
                     title: ev.title ?? "无标题日程",
@@ -57,7 +62,9 @@ public final class CalendarService {
                     isAllDay: ev.isAllDay,
                     calendarName: ev.calendar?.title ?? "日历",
                     colorHex: hex,
-                    isLocal: false
+                    isLocal: false,
+                    meetingURL: meeting?.urlString,
+                    meetingProvider: meeting?.providerName
                 ))
             }
         }

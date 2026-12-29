@@ -440,6 +440,8 @@ public final class IslandWindowController: NSObject {
         }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { [weak self] event in
             guard let self, self.viewModel.isExpanded, !self.viewModel.isEditingInput else { return event }
+            let mods = event.modifierFlags.intersection([.command, .option, .control])
+            guard mods.isEmpty else { return event }
             switch event.keyCode {
             case 123: // Left arrow
                 self.viewModel.previousPage()
@@ -451,7 +453,22 @@ public final class IslandWindowController: NSObject {
                 self.viewModel.isPinnedOpen = false
                 self.viewModel.collapse()
                 return nil
+            case 49: // Space (Play/Pause on Music page)
+                if self.viewModel.currentPage == .music {
+                    self.viewModel.mediaTogglePlayPause()
+                    return nil
+                }
+                return event
             default:
+                // Number keys 1..9 jump directly to the 1st..9th enabled page
+                if let chars = event.charactersIgnoringModifiers, chars.count == 1,
+                   let digit = Int(chars), (1...9).contains(digit) {
+                    let pages = self.viewModel.enabledPages
+                    if pages.indices.contains(digit - 1) {
+                        self.viewModel.selectPage(pages[digit - 1])
+                        return nil
+                    }
+                }
                 return event
             }
         }
@@ -655,6 +672,7 @@ public final class IslandWindowController: NSObject {
             isExpanded: viewModel.isExpanded,
             isFileDrag: isFileDrag
         )
+        let isEffectiveMinimal = (viewModel.settings.minimalMode || isOccluded) && viewModel.activeToast == nil
         let hoverExpandRect = IslandHitGeometry.collapsedHoverExpandRect(
             canvasSize: canvasSize,
             activeSize: activeSize,
@@ -663,7 +681,8 @@ public final class IslandWindowController: NSObject {
             hasHardwareNotch: notchActive,
             hardwareNotchHeight: viewModel.hardwareNotchHeight,
             isNotchForm: viewModel.settings.form == .notch,
-            hasActiveToast: viewModel.activeToast != nil
+            hasActiveToast: viewModel.activeToast != nil,
+            isMinimal: isEffectiveMinimal
         )
 
         let isInsideInteractive = interactiveRect.contains(localPt)
@@ -745,22 +764,27 @@ public final class IslandWindowController: NSObject {
             && !isPeekingEdge
             && !isFileDrag
 
-        if shouldHide != isFadedForFullscreen {
+        let clickThroughActive = viewModel.settings.clickThroughEnabled
+            && !viewModel.isExpanded
+            && !isFileDrag
+        let desiredAlpha: CGFloat = shouldHide ? 0.0 : (clickThroughActive ? 0.62 : 1.0)
+
+        if shouldHide != isFadedForFullscreen || abs(panel.alphaValue - desiredAlpha) > 0.02 {
             isFadedForFullscreen = shouldHide
             let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
             if reduceMotion {
-                panel.alphaValue = shouldHide ? 0.0 : 1.0
+                panel.alphaValue = desiredAlpha
             } else {
                 NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.22
-                    panel.animator().alphaValue = shouldHide ? 0.0 : 1.0
+                    ctx.duration = 0.20
+                    panel.animator().alphaValue = desiredAlpha
                 }
             }
         }
 
-        if shouldHide {
+        if shouldHide || clickThroughActive {
             cancelHoverEnter()
-            if lastHitState {
+            if lastHitState || !panel.ignoresMouseEvents {
                 lastHitState = false
                 panel.ignoresMouseEvents = true
             }
@@ -903,7 +927,13 @@ public final class IslandWindowController: NSObject {
     // MARK: - Helpers
 
     private func currentScale() -> CGFloat {
-        CGFloat(max(0.8, min(1.4, viewModel.settings.scale)))
+        let canvas = Self.canvasSize(for: viewModel.settings.dockEdge)
+        let screenVisible = preferredScreen()?.visibleFrame.size ?? CGSize(width: 1440, height: 900)
+        return ScreenFitScaleCalculator.clampedScale(
+            requestedScale: viewModel.settings.scale,
+            canvasSize: canvas,
+            screenVisibleSize: screenVisible
+        )
     }
 
     private func currentEdgeOffset(for dockEdge: IslandDockEdge) -> CGFloat {

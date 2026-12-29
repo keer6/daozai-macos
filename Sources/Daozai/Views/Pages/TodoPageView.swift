@@ -25,6 +25,23 @@ public struct TodoPageView: View {
 
                 Spacer(minLength: 4)
 
+                if doneCount > 0 && !adding {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            vm.clearCompletedTodos()
+                        }
+                    } label: {
+                        Text("清已完成")
+                            .font(.system(size: 9.5, weight: .medium))
+                            .foregroundStyle(palette.secondaryText)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(palette.buttonBackground))
+                    }
+                    .buttonStyle(.plain)
+                    .help("一键移除全部已勾选待办")
+                }
+
                 Button {
                     withAnimation(.easeInOut(duration: 0.16)) {
                         adding.toggle()
@@ -130,6 +147,13 @@ public struct TodoPageView: View {
                                     }
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 5)
+                                    .contextMenu {
+                                        Button("上移") { vm.moveTodo(item, by: -1) }
+                                        Button("下移") { vm.moveTodo(item, by: 1) }
+                                        Divider()
+                                        Button(item.completed ? "标为未完成" : "标为已完成") { vm.toggleTodo(item) }
+                                        Button("删除", role: .destructive) { vm.removeTodo(item) }
+                                    }
                                 }
                             }
                         }

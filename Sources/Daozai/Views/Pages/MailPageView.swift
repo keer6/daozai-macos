@@ -11,10 +11,17 @@ public struct MailPageView: View {
     private let hideExpiredCodes: Bool
 
     @State private var searchText: String = ""
+    @State private var onlyUnreadFilter: Bool = false
     @State private var onlyCodesFilter: Bool = false
     @State private var copiedFeedbackKey: String? = nil
     @State private var revealedExpiredIDs: Set<String> = []
     @FocusState private var searchFocused: Bool
+
+    private static let timeFmt: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        return f
+    }()
 
     public init(
         store: MailStore,
@@ -39,6 +46,9 @@ public struct MailPageView: View {
     private var filteredMessages: [MailMessage] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return store.messages.filter { msg in
+            if onlyUnreadFilter && msg.seen {
+                return false
+            }
             if onlyCodesFilter && (visibleCode(for: msg) == nil && msg.code == nil) {
                 return false
             }
@@ -49,6 +59,15 @@ public struct MailPageView: View {
                 || (msg.code?.lowercased().contains(query) ?? false)
                 || msg.plainBody.lowercased().contains(query)
         }
+    }
+
+    private var primaryWebmailURL: URL? {
+        for account in enabledAccounts {
+            if let str = account.provider.webmailURL, let url = URL(string: str) {
+                return url
+            }
+        }
+        return nil
     }
 
     private var latestStatusAlert: String? {
@@ -211,6 +230,19 @@ public struct MailPageView: View {
             }
 
             Button {
+                onlyUnreadFilter.toggle()
+            } label: {
+                Text("未读")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(onlyUnreadFilter ? .white : palette.secondaryText)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(onlyUnreadFilter ? DaozaiColors.blue : palette.buttonBackground))
+            }
+            .buttonStyle(.plain)
+            .help("仅显示未读邮件")
+
+            Button {
                 onlyCodesFilter.toggle()
             } label: {
                 HStack(spacing: 3) {
@@ -226,6 +258,20 @@ public struct MailPageView: View {
             }
             .buttonStyle(.plain)
             .help("仅显示包含验证码的邮件")
+
+            if let webmailURL = primaryWebmailURL {
+                Button {
+                    NSWorkspace.shared.open(webmailURL)
+                } label: {
+                    Image(systemName: "safari")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(palette.secondaryText)
+                        .frame(width: 22, height: 22)
+                        .background(Circle().fill(palette.buttonBackground))
+                }
+                .buttonStyle(.plain)
+                .help("在浏览器中打开网页版邮箱")
+            }
 
             Button {
                 store.syncAll()
@@ -432,9 +478,7 @@ public struct MailPageView: View {
         if delta < 60 { return "刚刚" }
         if delta < 3600 { return "\(delta / 60) 分钟前" }
         if Calendar.current.isDateInToday(date) {
-            let fmt = DateFormatter()
-            fmt.dateFormat = "HH:mm"
-            return fmt.string(from: date)
+            return Self.timeFmt.string(from: date)
         }
         return msg.timeText.isEmpty ? "\(delta / 86_400) 天前" : msg.timeText
     }
